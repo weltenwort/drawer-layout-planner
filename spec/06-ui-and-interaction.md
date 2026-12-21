@@ -1,0 +1,143 @@
+# 06 — UI, Interaction & Rendering
+
+## 1. Shell
+
+```
+┌───────────────────────────┬─────────────────────────────────────────┐
+│  sidebar (390 px)         │  #banner   verdict + problem list       │
+│  Layout library           ├─────────────────────────────────────────┤
+│  Drawer                   │  #stage → <svg id="plan">               │
+│  Devices                  │         plan view, viewBox in mm        │
+│  Selected device          ├─────────────────────────────────────────┤
+│  Actions                  │  #status   usage bar + stat row         │
+└───────────────────────────┴─────────────────────────────────────────┘
+```
+
+Below 900 px viewport width the shell collapses to one column with the sidebar capped at 46 vh.
+
+### Sidebar cards and controls
+
+| Card | Element ids | Contents |
+|---|---|---|
+| **Layout library** | `layoutSel`, `layoutName`, `newBtn`, `copyBtn`, `delBtn`, `expBtn`, `impBtn`, `impFile`, `savedNote` | Active-layout dropdown, rename field, new / duplicate / delete, export / import, autosave status line |
+| **Drawer** | `preset`, `dw`, `dd`, `dh`, `dgap`, `snapsel`, `cin` | Preset dropdown (`Tiefe × Breite`), width / depth / height / stack-clearance fields, snap grid, "cable space must stay inside drawer" |
+| **Devices** | `addBtn`, `list` | `+ Add` and the device rows — colour dot, name, `w×d×h`, `↑` prefix when stacked |
+| **Selected device** | `editor` (rebuilt) | Name, `w` / `d` / `h`, "sits on top of" dropdown, live elevation readout, two cable rows, Rotate / Duplicate / Delete, position readout |
+| **Actions** | `autoBtn`, `stackBtn`, `sampleBtn`, `clearBtn`, `renumBtn`, `unstackBtn` | Auto-arrange, Auto-stack, Load example, Clear devices, Re-color, Unstack all, plus the hint text |
+
+### Banner (`#banner`)
+
+- **Neutral** — no devices: `Add devices to start planning`.
+- **OK** — zero errors: `✓ All N devices fit in W × D × H mm` plus `· K stacked` and
+  `· N notes` when applicable.
+- **Bad** — errors present: `✕ N problems — this layout does not fit yet`, followed by a bulleted
+  list of the first 7 messages and `… and N more`.
+
+### Status bar (`#status`)
+
+A thin progress bar (floor usage %) followed by the stat row described in doc 03 §7:
+`% of floor used`, `Devices`, `Cable space`, `Max height`, `Stacked`, `Floor`.
+
+## 2. Editor field behaviour
+
+| Control | Behaviour |
+|---|---|
+| Name | Free text; empty coerces to `Device` |
+| `w` / `d` / `h` | `min=1`, coerced `≥ 1`; changing `h` re-derives every elevation above it immediately |
+| **Sits on top of** | Lists every device except the selected one and its descendants, sorted by name, with its size and height. `— drawer floor —` clears `below`. Choosing a host **centres the device on it** |
+| Elevation readout | `On the drawer floor · top at X mm of H mm` or `Elevation Z mm above the floor (level N) · top at T mm of H mm`. Recomputed live |
+| Cable side | `none` / `back` / `front` / `left` / `right`; selecting a side enables the depth field and seeds it with `30` if it was 0 |
+| Cable depth | `min=0`, coerced `≥ 0`; disabled while `side === none` |
+| Rotate | Rotates the **subtree** rigidly about the selected device's footprint centre |
+| Duplicate | New device, same box and cables, `below = null`, placed via `findFreeSpot`, colour advances |
+| Delete | Removes the device; its children are re-parented to the deleted device's parent (or the floor) |
+| Position readout | `x · y` and `· rotated 90°` when rotated; updated live during a drag |
+
+Editing the selected device never re-renders the whole editor (so focus and caret survive); it
+calls `syncList()` + `drawCanvas()` + banner + stats instead.
+
+## 3. Plan interaction
+
+| Gesture | Result |
+|---|---|
+| Click empty drawer | Deselect |
+| Click a device | Select the **topmost** device at that point (highest `z`, then latest in the list) |
+| Drag a device | Moves it **and everything stacked on it**; offsets are captured at pointerdown so the stack stays rigid |
+| Drag with `Alt` | Free positioning, snap ignored |
+| Click on a stack without moving | Cycles the selection through the devices at that point, top layer first |
+| Hover | `grab` cursor over a device, `default` elsewhere |
+
+Pointer handling uses `PointerEvent` + `setPointerCapture`, so a drag continues outside the SVG.
+Coordinates are converted with `svg.getScreenCTM().inverse()`, which keeps dragging exact at any
+zoom or window size. Positions are rounded to integers; snapping to the chosen grid applies unless
+`Alt` is held.
+
+## 4. Keyboard
+
+Active only when focus is not in an `input`, `select` or `textarea`:
+
+| Key | Action |
+|---|---|
+| `←` `→` `↑` `↓` | Nudge the selected subtree by one snap step |
+| `Shift` + arrows | Nudge by ten snap steps |
+| `R` | Rotate the selected subtree 90° |
+| `Delete` / `Backspace` | Delete the selected device |
+
+There is no undo/redo. `Ctrl`/`Cmd` combinations are not bound.
+
+## 5. Rendering
+
+### Viewbox
+
+`S = max(drawer.w, drawer.d)`, `pad = 0.08 · S`, and the viewBox is
+`(-pad, -pad, W + 2·pad, D + 2·pad)`. Everything — drawer outline, grid, devices, badges — is drawn
+in millimetres, so the scaling stays uniform and the drawing stays centred at any aspect ratio.
+
+Derived sizes:
+
+| Quantity | Value |
+|---|---|
+| Device label font | `fs = S / 52` |
+| Small text / badge font | `fs2 = S / 78` |
+| Stroke width | `sw = max(S / 950, 0.35)` |
+| Grid step | `S < 460 ? 25 : 50` mm |
+| Corner radius | device `S / 260`, selection ring `S / 200`, drawer `S / 170` |
+
+### Layers, back to front
+
+1. Drawer rectangle (`#ffffff`, `#c3cddb` outline).
+2. Grid lines — every other line slightly darker, so 100 mm is readable at a glance.
+3. `▲ BACK` above the drawer, `▼ FRONT` below it.
+4. Devices, sorted **bottom-up** by elevation (ties broken by list order), so higher layers paint
+   over lower ones.
+5. Within a device: cable zones first, then the body, then the hatch, then the selection ring,
+   then labels and the elevation badge.
+
+### Visual encoding
+
+| State | Encoding |
+|---|---|
+| Device body | Filled with its palette colour; `fill-opacity` 0.93 on the floor, 0.78 when elevated |
+| Elevated device | 45° white hatch pattern (`url(#hatch)`), `pointer-events: none` |
+| Elevation badge | Dark pill in the top-left corner reading `↑Z` (rounded mm above floor), drawn when the footprint is wider than `2.2 · fs2` |
+| Cable zone | Same colour, `fill-opacity` 0.13 / 0.09 when elevated, dashed outline, and the depth printed in the middle when the strip is big enough |
+| Cable zone outside the drawer | Outline faded to 35 % opacity |
+| Selected | Dashed dark ring, offset `3 · sw` outside the footprint |
+| Invalid device | Red (`#d93b2f`) 2.6× stroke instead of the normal 1.4× hairline |
+| Name / dimensions | Drawn only when the footprint is large enough (`h > 1.7·fs && w > 2.6·fs` for the name, `h > 3.4·fs && w > 3.2·fs` for the dimensions line); long names are truncated with `…` to fit |
+
+### Palette
+
+`#3b82f6 #f97316 #10b981 #8b5cf6 #ec4899 #eab308 #06b6d4 #64748b #ef4444 #84cc16`
+indexed by `ci mod 10`. New devices take the next index; **Re-color** reassigns all of them
+sequentially.
+
+## 6. Accessibility notes
+
+- Controls are native `button`, `input`, `select` elements with labels, so focus, tabbing and
+  screen-reader names work as the browser provides them.
+- Devices on the plan are `<text>` + `<rect>` inside a `<g>` with `data-id`; they are not focusable
+  and carry no ARIA role or label. Keyboard interaction happens through the sidebar.
+- Device identity is conveyed by colour **plus** the printed name, so colour alone is not the only
+  cue — but a very small device may show no name at all.
+- State changes (verdict banner, autosave note, stat row) are not announced via `aria-live`.

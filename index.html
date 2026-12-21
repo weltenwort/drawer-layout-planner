@@ -1,0 +1,1656 @@
+
+                        <!DOCTYPE html>
+                        <html lang="en">
+                        <head>
+                            <meta charset="UTF-8">
+                            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+							<style>
+								body {
+									background-color: white; /* Ensure the iframe has a white background */
+								}
+
+								
+							</style>
+                        </head>
+                        <body>
+                            <!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Under-Desk Drawer Planner</title>
+<style>
+:root{
+  --bg:#eaeef4; --panel:#ffffff; --ink:#141b26; --muted:#6b7889;
+  --line:#e2e8f0; --accent:#3b6ef5; --ok:#0f9d63; --err:#d93b2f;
+}
+*{box-sizing:border-box;}
+html,body{height:100%;}
+body{
+  margin:0;font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased;
+}
+#app{display:grid;grid-template-columns:390px minmax(0,1fr);height:100vh;}
+
+#side{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;padding:18px 16px 40px;}
+.brand h1{font-size:16px;margin:0 0 2px;letter-spacing:-.01em;}
+.brand p{margin:0 0 16px;font-size:12px;color:var(--muted);line-height:1.4;}
+.card{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px;background:#fbfcfe;}
+.card h2{
+  font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);
+  margin:0 0 10px;display:flex;justify-content:space-between;align-items:center;font-weight:600;
+}
+.field{display:flex;flex-direction:column;gap:4px;margin-bottom:8px;}
+.field label{font-size:11px;color:var(--muted);}
+input,select{
+  font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;
+  background:#fff;color:var(--ink);width:100%;outline:none;
+}
+input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(59,110,245,.13);}
+input:disabled{background:#f1f4f8;color:#a8b3c2;}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.check{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted);margin:6px 0 10px;cursor:pointer;}
+.check input{width:auto;flex:0 0 auto;}
+button{
+  font:inherit;font-size:13px;padding:7px 10px;border-radius:7px;border:1px solid var(--line);
+  background:#fff;cursor:pointer;color:var(--ink);transition:background .12s;
+}
+button:hover{background:#f2f5fa;}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;}
+button.primary:hover{filter:brightness(1.07);background:var(--accent);}
+button.danger{color:var(--err);}
+button.mini{padding:2px 7px;font-size:11px;border-radius:6px;line-height:1.5;}
+.btns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:4px;}
+.btns2{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px;}
+
+.row-item{
+  display:grid;grid-template-columns:12px 1fr auto;gap:9px;align-items:center;
+  padding:7px 8px;border-radius:7px;cursor:pointer;border:1px solid transparent;
+}
+.row-item:hover{background:#f1f5fa;}
+.row-item.sel{background:#eef3ff;border-color:#c7d8ff;}
+.dot{width:11px;height:11px;border-radius:3px;}
+.nm{font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.dm{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;}
+.cable{display:grid;grid-template-columns:56px 1fr 68px 20px;gap:6px;align-items:center;margin-bottom:6px;}
+.cnum{font-size:11px;color:var(--muted);}
+.unit{font-size:11px;color:var(--muted);}
+.hint{font-size:11.5px;color:var(--muted);line-height:1.45;margin:8px 0 0;}
+.elev{font-size:11.5px;line-height:1.45;margin:6px 0 0;color:#3a4a5c;background:#eef3fb;
+      border:1px solid #dae4f5;border-radius:6px;padding:6px 8px;}
+.elev b{color:#101828;}
+
+main{display:flex;flex-direction:column;min-width:0;min-height:0;}
+#banner{padding:14px 16px 0;}
+.verdict{padding:10px 14px;border-radius:9px;font-size:13.5px;font-weight:600;display:flex;gap:8px;align-items:center;}
+.verdict.ok{background:#e6f7ef;color:#0b7a4d;border:1px solid #b7e6d0;}
+.verdict.bad{background:#fdeceb;color:#b3271c;border:1px solid #f6c7c3;}
+.verdict.neutral{background:#eef2f8;color:var(--muted);border:1px solid #dde5ef;}
+.verdict .sub{font-weight:500;opacity:.75;font-size:12.5px;}
+.issues{margin:8px 0 0;padding-left:20px;font-size:12.5px;color:#b3271c;}
+.issues li{margin-bottom:2px;}
+#stage{flex:1;min-height:0;padding:10px 16px 6px;display:flex;}
+#plan{width:100%;height:100%;display:block;touch-action:none;user-select:none;}
+#status{padding:0 16px 14px;}
+.statbar{height:6px;border-radius:3px;background:#dde5ef;overflow:hidden;margin-bottom:9px;}
+.statbar .fill{height:100%;background:var(--accent);border-radius:3px;transition:width .18s;}
+.stats{display:flex;gap:20px;flex-wrap:wrap;font-size:12px;color:var(--muted);}
+.stats b{color:var(--ink);font-weight:600;}
+
+@media (max-width:900px){
+  #app{grid-template-columns:1fr;grid-template-rows:auto 1fr;}
+  #side{max-height:46vh;}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <div class="brand">
+      <h1>Drawer Planner</h1>
+      <p>Lay out devices &amp; their cable space inside an under-desk drawer — including 3D-printed stacks.</p>
+    </div>
+
+    <section class="card">
+      <h2>Layout library</h2>
+      <div class="field">
+        <label>Active layout</label>
+        <select id="layoutSel"></select>
+      </div>
+      <div class="field">
+        <label>Name (rename on Enter / blur)</label>
+        <input id="layoutName" type="text" maxlength="60" placeholder="Layout name">
+      </div>
+      <div class="btns">
+        <button id="newBtn" title="Empty layout, same drawer size">+ New</button>
+        <button id="copyBtn" title="Duplicate the current layout">Duplicate</button>
+        <button id="delBtn" class="danger">Delete</button>
+      </div>
+      <div class="btns2">
+        <button id="expBtn">⭳ Export JSON</button>
+        <button id="impBtn">⭱ Import JSON</button>
+      </div>
+      <input id="impFile" type="file" accept="application/json,.json" style="display:none">
+      <p class="hint" id="savedNote">&nbsp;</p>
+    </section>
+
+    <section class="card">
+      <h2>Drawer</h2>
+      <div class="field">
+        <label>Preset (Tiefe × Breite)</label>
+        <select id="preset"></select>
+      </div>
+      <div class="grid3">
+        <div class="field"><label>Width mm</label><input id="dw" type="number" min="50" step="10"></div>
+        <div class="field"><label>Depth mm</label><input id="dd" type="number" min="50" step="10"></div>
+        <div class="field"><label>Height mm</label><input id="dh" type="number" min="10" step="1"></div>
+      </div>
+      <div class="grid2">
+        <div class="field">
+          <label>Stack clearance (gap)</label>
+          <input id="dgap" type="number" min="0" max="200" step="1">
+        </div>
+        <div class="field">
+          <label>Snap grid</label>
+          <select id="snapsel">
+            <option value="1">1 mm</option>
+            <option value="5" selected>5 mm</option>
+            <option value="10">10 mm</option>
+            <option value="20">20 mm</option>
+          </select>
+        </div>
+      </div>
+      <label class="check"><input id="cin" type="checkbox" checked> Cable space must stay inside drawer</label>
+    </section>
+
+    <section class="card">
+      <h2>Devices <button class="mini primary" id="addBtn">+ Add</button></h2>
+      <div id="list"></div>
+    </section>
+
+    <section class="card">
+      <h2>Selected device</h2>
+      <div id="editor"></div>
+    </section>
+
+    <section class="card">
+      <h2>Actions</h2>
+      <div class="btns2">
+        <button class="primary" id="autoBtn">Auto-arrange</button>
+        <button id="stackBtn">Auto-stack</button>
+      </div>
+      <div class="btns2">
+        <button id="sampleBtn">Load example</button>
+        <button id="clearBtn">Clear devices</button>
+      </div>
+      <div class="btns2">
+        <button id="renumBtn">Re-color</button>
+        <button id="unstackBtn">Unstack all</button>
+      </div>
+      <p class="hint">Drag a device to move it (dragging a stacked device moves the whole stack above it).
+      <b>R</b> rotates the stack, <b>Del</b> removes, arrow keys nudge — hold <b>Alt</b> while dragging for
+      free positioning. Click a spot again to cycle through devices stacked there.</p>
+    </section>
+  </aside>
+
+  <main>
+    <div id="banner"></div>
+    <div id="stage"><svg id="plan" xmlns="http://www.w3.org/2000/svg"></svg></div>
+    <div id="status"></div>
+  </main>
+</div>
+
+<script>
+(function(){
+'use strict';
+
+/* ============================== constants ============================== */
+const svg = document.getElementById('plan');
+const PALETTE = ['#3b82f6','#f97316','#10b981','#8b5cf6','#ec4899','#eab308','#06b6d4','#64748b','#ef4444','#84cc16'];
+const PRESETS = [[300,390],[300,600],[300,800],[400,390],[400,800],[500,390],[500,600],[500,800]];
+const EPS = 0.02;
+const STORE_KEY = 'drawer-planner-v3';
+const LEGACY_KEYS = ['drawer-planner-v2', 'drawer-planner-v1'];
+const SIDES = ['none','back','front','left','right'];
+
+const state = {
+  drawer: { w: 600, d: 300, h: 69, gap: 10, constrainInside: true },
+  devices: [],
+  selId: null,
+  nextId: 1,
+  snap: 5,
+  currentLayout: 'Sample devices',
+  layouts: {}
+};
+
+/* ============================== helpers ============================== */
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $ = id => document.getElementById(id);
+const clone = o => JSON.parse(JSON.stringify(o));
+
+function overlap(a, b) {
+  return (a.x + EPS < b.x + b.w) && (b.x + EPS < a.x + a.w) &&
+         (a.y + EPS < b.y + b.h) && (b.y + EPS < a.y + a.h);
+}
+
+function footprint(dev) {
+  return dev.rot === 90
+    ? { x: dev.x, y: dev.y, w: dev.d, h: dev.w }
+    : { x: dev.x, y: dev.y, w: dev.w, h: dev.d };
+}
+
+function cableZones(dev) {
+  const f = footprint(dev);
+  const out = [];
+  if (!dev.cables) return out;
+  for (const c of dev.cables) {
+    if (!c || c.side === 'none' || !(c.depth > 0)) continue;
+    const dep = c.depth;
+    if (dev.rot === 0) {
+      if (c.side === 'back')  out.push({ x: f.x,       y: f.y - dep, w: f.w, h: dep, side: 'back',  depth: dep });
+      if (c.side === 'front') out.push({ x: f.x,       y: f.y + f.h, w: f.w, h: dep, side: 'front', depth: dep });
+      if (c.side === 'left')  out.push({ x: f.x - dep, y: f.y,       w: dep, h: f.h, side: 'left',  depth: dep });
+      if (c.side === 'right') out.push({ x: f.x + f.w, y: f.y,       w: dep, h: f.h, side: 'right', depth: dep });
+    } else {
+      if (c.side === 'back')  out.push({ x: f.x + f.w, y: f.y,       w: dep, h: f.h, side: 'right', depth: dep });
+      if (c.side === 'front') out.push({ x: f.x - dep, y: f.y,       w: dep, h: f.h, side: 'left',  depth: dep });
+      if (c.side === 'left')  out.push({ x: f.x,       y: f.y - dep, w: f.w, h: dep, side: 'back',  depth: dep });
+      if (c.side === 'right') out.push({ x: f.x,       y: f.y + f.h, w: f.w, h: dep, side: 'front', depth: dep });
+    }
+  }
+  return out;
+}
+
+function getDev(id) { return state.devices.find(d => d.id === id) || null; }
+
+/* ---------------------- stacking helpers ---------------------- */
+function childrenOf(id) { return state.devices.filter(d => d.below === id); }
+
+/* every device stacked (directly or indirectly) on top of `id` */
+function descendants(id) {
+  const out = [], seen = new Set(), stack = [id];
+  while (stack.length) {
+    const cur = stack.pop();
+    for (const d of state.devices) {
+      if (d.below === cur && !seen.has(d.id)) { seen.add(d.id); out.push(d); stack.push(d.id); }
+    }
+  }
+  return out;
+}
+
+/* underside height of a device above the drawer floor */
+function zOf(dev) {
+  let z = 0, p = dev.below ? getDev(dev.below) : null, guard = 0;
+  while (p && guard++ < 200) {
+    z += p.h + state.drawer.gap;
+    p = p.below ? getDev(p.below) : null;
+  }
+  return z;
+}
+
+function levelOf(dev) {
+  let lvl = 0, p = dev.below ? getDev(dev.below) : null, guard = 0;
+  while (p && guard++ < 200) { lvl++; p = p.below ? getDev(p.below) : null; }
+  return lvl;
+}
+
+/* total height of a device plus everything stacked on it */
+function stackHeight(dev) {
+  const kids = childrenOf(dev.id);
+  let below = 0;
+  for (const k of kids) below = Math.max(below, state.drawer.gap + stackHeight(k));
+  return dev.h + below;
+}
+
+function translateSubtree(dev, dx, dy) {
+  for (const m of [dev, ...descendants(dev.id)]) { m.x += dx; m.y += dy; }
+}
+
+/* rigid 90° rotation of a whole stack about the root's centre */
+function rotateSubtree(dev) {
+  const members = [dev, ...descendants(dev.id)];
+  const f0 = footprint(dev);
+  const cx = f0.x + f0.w / 2, cy = f0.y + f0.h / 2;
+  const deltas = members.map(m => {
+    const f = footprint(m);
+    return { m: m, dx: (f.x + f.w / 2) - cx, dy: (f.y + f.h / 2) - cy };
+  });
+  for (const it of deltas) {
+    it.m.rot = it.m.rot ? 0 : 90;
+    const f1 = footprint(it.m);
+    it.m.x = Math.round(cx - it.dy - f1.w / 2);
+    it.m.y = Math.round(cy + it.dx - f1.h / 2);
+  }
+}
+
+function centerOnParent(dev) {
+  const p = dev.below ? getDev(dev.below) : null;
+  if (!p) return;
+  const pf = footprint(p), df = footprint(dev);
+  translateSubtree(dev, Math.round(pf.x + (pf.w - df.w) / 2) - dev.x,
+                        Math.round(pf.y + (pf.h - df.h) / 2) - dev.y);
+}
+
+/* ============================== persistence ============================== */
+let saveTimer = null, savePending = false;
+
+function maxIdFrom(devices) {
+  let m = 0;
+  for (const d of (devices || [])) {
+    const n = parseInt(String(d.id).replace(/^d/, ''), 10);
+    if (isFinite(n) && n > m) m = n;
+  }
+  return m + 1;
+}
+
+function normLayout(l) {
+  l = (l && typeof l === 'object') ? l : {};
+  const drawer = Object.assign({ w: 600, d: 300, h: 69, gap: 10, constrainInside: true }, l.drawer || {});
+  drawer.w = Math.max(50, +drawer.w || 600);
+  drawer.d = Math.max(50, +drawer.d || 300);
+  drawer.h = Math.max(10, +drawer.h || 69);
+  drawer.gap = Math.max(0, +drawer.gap || 0);
+  drawer.constrainInside = drawer.constrainInside !== false;
+
+  const devices = Array.isArray(l.devices) ? l.devices.map(d => {
+    const o = Object.assign({
+      id: 'd1', name: 'Device', w: 120, d: 80, h: 30, rot: 0, x: 0, y: 0, ci: 0, below: null,
+      cables: [{ side: 'none', depth: 0 }, { side: 'none', depth: 0 }]
+    }, d);
+    o.cables = Array.isArray(o.cables)
+      ? o.cables.slice(0, 2).map(c => ({
+          side: (c && SIDES.indexOf(c.side) >= 0) ? c.side : 'none',
+          depth: Math.max(0, +((c && c.depth)) || 0)
+        }))
+      : [];
+    while (o.cables.length < 2) o.cables.push({ side: 'none', depth: 0 });
+    o.rot = o.rot === 90 ? 90 : 0;
+    o.w = Math.max(1, +o.w || 1);
+    o.d = Math.max(1, +o.d || 1);
+    o.h = Math.max(1, +o.h || 1);
+    o.x = Math.round(+o.x || 0);
+    o.y = Math.round(+o.y || 0);
+    o.ci = (((+o.ci || 0) % PALETTE.length) + PALETTE.length) % PALETTE.length;
+    o.id = String(o.id || 'd1');
+    o.name = String(o.name || 'Device');
+    o.below = o.below ? String(o.below) : null;
+    return o;
+  }) : [];
+
+  /* --- sanitise the stack graph: drop dangling / cyclic links --- */
+  const ids = new Set(devices.map(d => d.id));
+  devices.forEach(d => { if (d.below && (d.below === d.id || !ids.has(d.below))) d.below = null; });
+  devices.forEach(d => {
+    let cur = d, guard = 0;
+    while (cur.below && guard++ < 300) {
+      if (cur.below === d.id) { cur.below = null; break; }
+      const nxt = devices.find(x => x.id === cur.below);
+      if (!nxt) { cur.below = null; break; }
+      cur = nxt;
+    }
+  });
+
+  return {
+    drawer: drawer,
+    devices: devices,
+    nextId: Math.max(1, +l.nextId || 1, maxIdFrom(devices)),
+    snap: Math.max(0, +l.snap || 5),
+    updated: +l.updated || Date.now()
+  };
+}
+
+function snapshot() {
+  return {
+    drawer: clone(state.drawer),
+    devices: clone(state.devices),
+    nextId: state.nextId,
+    snap: state.snap,
+    updated: Date.now()
+  };
+}
+
+function writeStore() {
+  state.layouts[state.currentLayout] = snapshot();
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({
+      v: 3, app: 'drawer-planner', currentLayout: state.currentLayout, layouts: state.layouts
+    }));
+    flashSaved();
+    return true;
+  } catch (err) {
+    const el = $('savedNote');
+    if (el) el.textContent = '⚠ Auto-save unavailable (storage blocked or full) — use Export JSON.';
+    return false;
+  }
+}
+
+function scheduleSave() {
+  savePending = true;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flushSave, 400);
+}
+
+function flushSave() {
+  if (!savePending) return;
+  clearTimeout(saveTimer);
+  saveTimer = null; savePending = false;
+  writeStore();
+}
+
+function flashSaved() {
+  const el = $('savedNote');
+  if (!el) return;
+  const n = Object.keys(state.layouts).length;
+  const t = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  el.textContent = 'Auto-saved "' + state.currentLayout + '" at ' + t +
+    ' · ' + n + ' layout' + (n === 1 ? '' : 's') + ' in this browser.';
+}
+
+function loadStore() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) {
+      const data = JSON.parse(raw);
+      if (data && data.layouts && Object.keys(data.layouts).length) {
+        const lib = {};
+        for (const k of Object.keys(data.layouts)) lib[k] = normLayout(data.layouts[k]);
+        state.layouts = lib;
+        state.currentLayout = lib[data.currentLayout] ? data.currentLayout : Object.keys(lib)[0];
+        adoptLayout(lib[state.currentLayout]);
+        return true;
+      }
+    }
+  } catch (err) { /* fall through */ }
+
+  for (const key of LEGACY_KEYS) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const data = JSON.parse(raw);
+      if (data && data.layouts) {
+        const lib = {};
+        for (const k of Object.keys(data.layouts)) lib[k] = normLayout(data.layouts[k]);
+        state.layouts = lib;
+        state.currentLayout = lib[data.currentLayout] ? data.currentLayout : Object.keys(lib)[0];
+        adoptLayout(lib[state.currentLayout]);
+        return true;
+      }
+      const l = normLayout(data);
+      state.layouts = { 'My layout': l };
+      state.currentLayout = 'My layout';
+      adoptLayout(l);
+      return true;
+    } catch (err) { /* keep trying */ }
+  }
+  return false;
+}
+
+function adoptLayout(l) {
+  const n = normLayout(l);
+  state.drawer = n.drawer;
+  state.devices = n.devices;
+  state.nextId = n.nextId;
+  state.snap = n.snap;
+  state.selId = state.devices.length ? state.devices[0].id : null;
+}
+
+function uniqueName(base) {
+  base = String(base || 'Layout').trim() || 'Layout';
+  if (!state.layouts[base]) return base;
+  let i = 2;
+  while (state.layouts[base + ' ' + i]) i++;
+  return base + ' ' + i;
+}
+
+/* ============================== layout management ============================== */
+function renderLayoutUI() {
+  const sel = $('layoutSel');
+  const names = Object.keys(state.layouts);
+  sel.innerHTML = names.map(n =>
+    '<option value="' + esc(n) + '"' + (n === state.currentLayout ? ' selected' : '') + '>' + esc(n) + '</option>'
+  ).join('');
+  $('layoutName').value = state.currentLayout;
+}
+
+function openLayout(name) {
+  if (!state.layouts[name] || name === state.currentLayout) { renderLayoutUI(); return; }
+  flushSave();
+  state.currentLayout = name;
+  adoptLayout(state.layouts[name]);
+  syncDrawerInputs();
+  renderLayoutUI();
+  refreshAll();
+}
+
+function createLayout(kind) {
+  flushSave();
+  const base = kind === 'blank' ? 'New layout' : state.currentLayout + ' copy';
+  const name = uniqueName(base);
+  const l = kind === 'blank'
+    ? normLayout({ drawer: clone(state.drawer), devices: [], snap: state.snap })
+    : snapshot();
+
+  state.layouts[name] = l;
+  state.currentLayout = name;
+  adoptLayout(l);
+  syncDrawerInputs();
+  renderLayoutUI();
+  writeStore();
+  refreshAll();
+}
+
+function renameLayout(raw) {
+  let name = String(raw || '').trim();
+  if (!name) name = state.currentLayout;
+  if (name === state.currentLayout) { renderLayoutUI(); return; }
+  if (state.layouts[name]) name = uniqueName(name);
+
+  const snap = snapshot();
+  delete state.layouts[state.currentLayout];
+  state.layouts[name] = snap;
+  state.currentLayout = name;
+  writeStore();
+  renderLayoutUI();
+}
+
+function deleteLayout() {
+  const names = Object.keys(state.layouts);
+  if (names.length <= 1) {
+    alert('This is the only layout. Use "Clear devices" to empty it instead.');
+    return;
+  }
+  if (!confirm('Delete layout "' + state.currentLayout + '"?')) return;
+
+  delete state.layouts[state.currentLayout];
+  state.currentLayout = Object.keys(state.layouts)[0];
+  adoptLayout(state.layouts[state.currentLayout]);
+  syncDrawerInputs();
+  renderLayoutUI();
+  refreshAll();
+  writeStore();
+}
+
+/* ============================== export / import ============================== */
+function exportJSON() {
+  flushSave();
+  const payload = {
+    app: 'drawer-planner', v: 3, exported: new Date().toISOString(),
+    currentLayout: state.currentLayout, layouts: state.layouts
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'drawer-layouts-' + new Date().toISOString().slice(0, 10) + '.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+function normalizeImport(data, filename) {
+  if (data && data.layouts && typeof data.layouts === 'object') {
+    return { layouts: data.layouts, current: data.currentLayout || null };
+  }
+  if (data && data.drawer && Array.isArray(data.devices)) {
+    const nm = String(filename || 'Imported layout').replace(/\.json$/i, '').trim() || 'Imported layout';
+    return { layouts: { [nm]: data }, current: nm };
+  }
+  throw new Error('Unrecognised file — expected a drawer-planner export.');
+}
+
+function importJSON(e) {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = function () {
+    try {
+      const inc = normalizeImport(JSON.parse(reader.result), file.name);
+      const names = Object.keys(inc.layouts);
+      if (!names.length) throw new Error('No layouts found in that file.');
+
+      const conflicts = names.filter(n => state.layouts[n]);
+      let overwrite = false;
+      if (conflicts.length) {
+        overwrite = confirm(
+          conflicts.length + ' layout name(s) already exist (' +
+          conflicts.slice(0, 3).join(', ') + (conflicts.length > 3 ? ', …' : '') + ').\n\n' +
+          'OK = overwrite them\nCancel = keep both (imported copies get renamed)'
+        );
+      }
+
+      flushSave();
+      let last = null, renamed = 0;
+      for (const n of names) {
+        let target = n;
+        if (state.layouts[target] && !overwrite) { target = uniqueName(n); renamed++; }
+        state.layouts[target] = normLayout(inc.layouts[n]);
+        last = target;
+      }
+
+      const wanted = inc.current && state.layouts[inc.current] ? inc.current : last;
+      state.currentLayout = wanted;
+      adoptLayout(state.layouts[wanted]);
+
+      syncDrawerInputs();
+      renderLayoutUI();
+      refreshAll();
+      writeStore();
+
+      if (renamed) {
+        const el = $('savedNote');
+        if (el) el.textContent = 'Imported ' + names.length + ' layout(s); ' + renamed + ' renamed to avoid clashes.';
+      }
+    } catch (err) {
+      alert('Could not read that file: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+}
+
+/* ============================== analysis (3D-aware) ============================== */
+function analyze() {
+  const W = state.drawer.w, D = state.drawer.d, H = state.drawer.h;
+  const errors = [], warns = [];
+  const devErr = new Map();
+  const pushE = (id, m) => { errors.push(m); if (id) devErr.set(id, (devErr.get(id) || 0) + 1); };
+  const pushW = (id, m) => { warns.push(m); };
+
+  const info = state.devices.map(d => {
+    const z = zOf(d);
+    return { d: d, z: z, top: z + d.h, f: footprint(d), zones: cableZones(d) };
+  });
+
+  /* --- per-device checks --- */
+  for (const g of info) {
+    const dev = g.d;
+
+    if (g.top > H + EPS) {
+      pushE(dev.id, g.z > EPS
+        ? '"' + dev.name + '" tops out at ' + Math.round(g.top) + ' mm — the drawer is ' + H + ' mm ' +
+          '(it sits at ' + Math.round(g.z) + ' mm, ' + dev.h + ' mm tall, ' + state.drawer.gap + ' mm gap)'
+        : '"' + dev.name + '" is ' + dev.h + ' mm tall — drawer height is ' + H + ' mm');
+    }
+
+    if (g.f.x < -EPS || g.f.y < -EPS || g.f.x + g.f.w > W + EPS || g.f.y + g.f.h > D + EPS)
+      pushE(dev.id, '"' + dev.name + '" sticks out of the drawer');
+
+    for (const z of g.zones) {
+      const out = z.x < -EPS || z.y < -EPS || z.x + z.w > W + EPS || z.y + z.h > D + EPS;
+      if (out) {
+        const msg = 'Cable space of "' + dev.name + '" (' + z.side + ') extends past the drawer edge';
+        if (state.drawer.constrainInside) pushE(dev.id, msg); else pushW(dev.id, msg);
+      }
+    }
+  }
+
+  /* --- support / containment --- */
+  for (const g of info) {
+    const p = g.d.below ? getDev(g.d.below) : null;
+    if (!p) continue;
+    const pf = footprint(p), f = g.f;
+    if (f.x < pf.x - EPS || f.y < pf.y - EPS ||
+        f.x + f.w > pf.x + pf.w + EPS || f.y + f.h > pf.y + pf.h + EPS) {
+      pushE(g.d.id, '"' + g.d.name + '" overhangs "' + p.name + '" — brackets below can only ' +
+        'carry it inside that footprint');
+    }
+  }
+
+  /* --- pairwise, only where vertical bands actually overlap --- */
+  for (let i = 0; i < info.length; i++) {
+    for (let j = i + 1; j < info.length; j++) {
+      const a = info[i], b = info[j];
+      const bandsOverlap = (a.z < b.top - EPS) && (b.z < a.top - EPS);
+      if (!bandsOverlap) continue;          // stacked at different heights → no conflict at all
+
+      if (overlap(a.f, b.f)) {
+        pushE(a.d.id, '"' + a.d.name + '" and "' + b.d.name + '" overlap' +
+          (a.z > EPS || b.z > EPS ? ' at the same height' : ''));
+        devErr.set(b.d.id, (devErr.get(b.d.id) || 0) + 1);
+      }
+      for (const z of a.zones) if (overlap(z, b.f))
+        pushE(a.d.id, 'Cable space of "' + a.d.name + '" (' + z.side + ') is blocked by "' + b.d.name + '"');
+      for (const z of b.zones) if (overlap(z, a.f))
+        pushE(b.d.id, 'Cable space of "' + b.d.name + '" (' + z.side + ') is blocked by "' + a.d.name + '"');
+      for (const za of a.zones) for (const zb of b.zones) if (overlap(za, zb))
+        pushW(a.d.id, 'Cable space of "' + a.d.name + '" and "' + b.d.name + '" overlap');
+    }
+  }
+
+  return { errors: errors, warns: Array.from(new Set(warns)), devErr: devErr };
+}
+
+/* ============================== packing (stack-aware) ============================== */
+/* a "stack item" = a root device plus everything on top of it, with geometry relative to its bbox */
+function stackItem(root) {
+  const members = [root, ...descendants(root.id)];
+  const rects = members.map(m => ({ dev: m, f: footprint(m) }));
+
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const r of rects) {
+    x0 = Math.min(x0, r.f.x); y0 = Math.min(y0, r.f.y);
+    x1 = Math.max(x1, r.f.x + r.f.w); y1 = Math.max(y1, r.f.y + r.f.h);
+  }
+
+  const parts = rects.map(r => ({
+    dev: r.dev,
+    x: r.f.x - x0, y: r.f.y - y0, w: r.f.w, h: r.f.h, rot: r.dev.rot
+  }));
+
+  const zs = [];
+  for (const m of members) for (const z of cableZones(m))
+    zs.push({ x: z.x - x0, y: z.y - y0, w: z.w, h: z.h });
+
+  return { root: root, W0: x1 - x0, H0: y1 - y0, parts: parts, zs: zs };
+}
+
+function xfRect(r, rot, W0, H0) {
+  return rot ? { x: H0 - (r.y + r.h), y: r.x, w: r.h, h: r.w }
+             : { x: r.x, y: r.y, w: r.w, h: r.h };
+}
+
+function itemAt(item, dx, dy, rot) {
+  const fw = rot ? item.H0 : item.W0;
+  const fh = rot ? item.W0 : item.H0;
+  const zones = item.zs.map(z => {
+    const r = xfRect(z, rot, item.W0, item.H0);
+    return { x: dx + r.x, y: dy + r.y, w: r.w, h: r.h };
+  });
+  const parts = item.parts.map(p => {
+    const r = xfRect(p, rot, item.W0, item.H0);
+    return { dev: p.dev, x: dx + r.x, y: dy + r.y, w: r.w, h: r.h, rot: rot ? (p.rot ? 0 : 90) : p.rot };
+  });
+  return { f: { x: dx, y: dy, w: fw, h: fh }, zones: zones, parts: parts };
+}
+
+function fitsItemAt(item, dx, dy, rot, placed, constrain, strict) {
+  const W = state.drawer.w, D = state.drawer.d;
+  const g = itemAt(item, dx, dy, rot);
+
+  if (g.f.x < -EPS || g.f.y < -EPS || g.f.x + g.f.w > W + EPS || g.f.y + g.f.h > D + EPS) return false;
+  if (constrain) {
+    for (const z of g.zones)
+      if (z.x < -EPS || z.y < -EPS || z.x + z.w > W + EPS || z.y + z.h > D + EPS) return false;
+  }
+  for (const p of placed) {
+    if (overlap(g.f, p.f)) return false;
+    for (const z of g.zones) if (overlap(z, p.f)) return false;
+    for (const pz of p.zones) if (overlap(g.f, pz)) return false;
+    if (strict) for (const z of g.zones) for (const pz of p.zones) if (overlap(z, pz)) return false;
+  }
+  return true;
+}
+
+function packOrder(items, constrain, strict) {
+  const W = state.drawer.w, D = state.drawer.d;
+  const placed = [], out = [];
+
+  for (const item of items) {
+    const cands = [];
+    for (const rot of [0, 90]) {
+      const fw = rot ? item.H0 : item.W0;
+      const fh = rot ? item.W0 : item.H0;
+      const xs = new Set([0]), ys = new Set([0]);
+
+      for (const p of placed) {
+        xs.add(p.f.x); xs.add(p.f.x + p.f.w); xs.add(p.f.x - fw);
+        ys.add(p.f.y); ys.add(p.f.y + p.f.h); ys.add(p.f.y - fh);
+        for (const z of p.zones) {
+          xs.add(z.x); xs.add(z.x + z.w); xs.add(z.x - fw);
+          ys.add(z.y); ys.add(z.y + z.h); ys.add(z.y - fh);
+        }
+      }
+      for (const x of xs) {
+        if (x < -EPS || x + fw > W + EPS) continue;
+        for (const y of ys) {
+          if (y < -EPS || y + fh > D + EPS) continue;
+          if (fitsItemAt(item, x, y, rot, placed, constrain, strict)) cands.push({ x: x, y: y, rot: rot });
+        }
+      }
+    }
+
+    if (cands.length) {
+      cands.sort((a, b) => (a.y - b.y) || (a.x - b.x) || (a.rot - b.rot));
+      const c = cands[0];
+      placed.push(itemAt(item, c.x, c.y, c.rot));
+      out.push({ item: item, x: c.x, y: c.y, rot: c.rot, ok: true });
+    } else {
+      placed.push(itemAt(item, 0, 0, 0));
+      out.push({ item: item, x: 0, y: 0, rot: 0, ok: false });
+    }
+  }
+  return out;
+}
+
+function scorePack(res) {
+  let maxX = 0, maxY = 0, unplaced = 0;
+  for (const r of res) {
+    if (!r.ok) unplaced++;
+    const g = itemAt(r.item, r.x, r.y, r.rot);
+    maxX = Math.max(maxX, g.f.x + g.f.w); maxY = Math.max(maxY, g.f.y + g.f.h);
+    for (const z of g.zones) { maxX = Math.max(maxX, z.x + z.w); maxY = Math.max(maxY, z.y + z.h); }
+  }
+  return unplaced * 1e9 + maxY * 1e4 + maxX;
+}
+
+function applyPack(res) {
+  for (const r of res) {
+    const g = itemAt(r.item, r.x, r.y, r.rot);
+    for (const p of g.parts) { p.dev.x = Math.round(p.x); p.dev.y = Math.round(p.y); p.dev.rot = p.rot; }
+  }
+}
+
+function stackRoots() {
+  return state.devices.filter(d => !d.below || !getDev(d.below));
+}
+
+function autoArrangeSilent() {
+  const roots = stackRoots();
+  if (!roots.length) return;
+  const items = roots.map(stackItem);
+  const constrain = state.drawer.constrainInside;
+
+  const orderings = [
+    items.slice().sort((a, b) => (b.W0 * b.H0) - (a.W0 * a.H0)),
+    items.slice().sort((a, b) => Math.max(b.W0, b.H0) - Math.max(a.W0, a.H0)),
+    items.slice().sort((a, b) => (b.W0 * b.H0) - (a.W0 * a.H0)).reverse()
+  ];
+
+  let best = null, bestScore = Infinity;
+  for (const strict of [true, false]) {
+    for (const order of orderings) {
+      const res = packOrder(order, constrain, strict);
+      const sc = scorePack(res);
+      if (sc < bestScore) { bestScore = sc; best = res; }
+    }
+    if (best && best.every(r => r.ok)) break;
+  }
+  if (best) applyPack(best);
+}
+
+function autoArrange() {
+  if (!state.devices.length) return;
+  autoArrangeSilent();
+  refreshAll();
+}
+
+/* greedy stacking: put small devices on top of larger ones when the footprint fits and height allows */
+function autoStack() {
+  if (state.devices.length < 2) return;
+  const H = state.drawer.h, gap = state.drawer.gap;
+  const order = state.devices.slice().sort((a, b) => (b.w * b.d) - (a.w * a.d));
+  const hasChild = new Set();
+
+  for (const dev of order) {
+    if (dev.below) continue;                           // already hosted
+    const devArea = dev.w * dev.d;
+
+    let host = null, hostRot = 0;
+    for (const h of order) {
+      if (h === dev || hasChild.has(h.id)) continue;
+      if (h.w * h.d <= devArea) continue;
+      if (descendants(dev.id).some(d => d.id === h.id)) continue;   // h rides on dev → cycle
+
+      const newZ = zOf(h) + h.h + gap;
+      if (newZ + stackHeight(dev) > H + EPS) continue;
+
+      for (const rot of [0, 90]) {
+        const fw = rot ? dev.d : dev.w;
+        const fh = rot ? dev.w : dev.d;
+        const hf = footprint(h);
+        if (fw <= hf.w + EPS && fh <= hf.h + EPS) { host = h; hostRot = rot; break; }
+      }
+      if (host) break;
+    }
+
+    if (!host) continue;
+
+    if ((hostRot === 90) !== (dev.rot === 90)) rotateSubtree(dev);
+    dev.below = host.id;
+    centerOnParent(dev);
+    hasChild.add(host.id);
+  }
+
+  autoArrangeSilent();
+  refreshAll();
+}
+
+function findFreeSpot(dev) {
+  const W = state.drawer.w, D = state.drawer.d;
+  const blocks = [];
+  for (const d of state.devices) {
+    if (d === dev) continue;
+    blocks.push(footprint(d));
+    for (const z of cableZones(d)) blocks.push(z);
+  }
+  for (let y = 0; y <= D; y += 10) {
+    for (let x = 0; x <= W; x += 10) {
+      for (const rot of [0, 90]) {
+        const d2 = Object.assign({}, dev, { x: x, y: y, rot: rot });
+        const f = footprint(d2), zones = cableZones(d2);
+        if (f.x < -EPS || f.y < -EPS || f.x + f.w > W + EPS || f.y + f.h > D + EPS) continue;
+        let ok = true;
+        if (state.drawer.constrainInside) {
+          for (const z of zones)
+            if (z.x < -EPS || z.y < -EPS || z.x + z.w > W + EPS || z.y + z.h > D + EPS) { ok = false; break; }
+        }
+        if (!ok) continue;
+        for (const b of blocks) if (overlap(f, b)) { ok = false; break; }
+        if (ok) for (const z of zones) for (const b of blocks) if (overlap(z, b)) { ok = false; break; }
+        if (ok) return { x: x, y: y, rot: rot };
+      }
+    }
+  }
+  return { x: 0, y: 0, rot: 0 };
+}
+
+/* ============================== rendering: canvas ============================== */
+function fitText(txt, maxW, fontSize) {
+  const maxChars = Math.floor(maxW / (fontSize * 0.58));
+  if (maxChars < 2) return '';
+  if (txt.length <= maxChars) return txt;
+  return txt.slice(0, Math.max(1, maxChars - 1)) + '…';
+}
+
+function drawCanvas() {
+  const W = state.drawer.w, D = state.drawer.d;
+  const S = Math.max(W, D);
+  const pad = S * 0.08;
+
+  svg.setAttribute('viewBox', (-pad) + ' ' + (-pad) + ' ' + (W + 2 * pad) + ' ' + (D + 2 * pad));
+
+  const fs = S / 52, fs2 = S / 78, sw = Math.max(S / 950, 0.35);
+  const A = analyze();
+  const p = [];
+
+  /* hatch pattern used to mark elevated (stacked) devices */
+  const hs = S / 70;
+  p.push('<defs><pattern id="hatch" width="' + hs + '" height="' + hs +
+         '" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
+         '<line x1="0" y1="0" x2="0" y2="' + hs + '" stroke="#ffffff" stroke-width="' + (hs / 3.2) +
+         '" stroke-opacity="0.55"/></pattern></defs>');
+
+  p.push('<rect x="0" y="0" width="' + W + '" height="' + D + '" fill="#ffffff" stroke="#c3cddb" stroke-width="' +
+         (sw * 2) + '" rx="' + (S / 170) + '"/>');
+
+  const gs = S < 460 ? 25 : 50;
+  for (let x = gs; x < W - 0.001; x += gs)
+    p.push('<line x1="' + x + '" y1="0" x2="' + x + '" y2="' + D + '" stroke="' +
+           (x % (gs * 2) === 0 ? '#e2e8f1' : '#eef2f7') + '" stroke-width="' + sw + '"/>');
+  for (let y = gs; y < D - 0.001; y += gs)
+    p.push('<line x1="0" y1="' + y + '" x2="' + W + '" y2="' + y + '" stroke="' +
+           (y % (gs * 2) === 0 ? '#e2e8f1' : '#eef2f7') + '" stroke-width="' + sw + '"/>');
+
+  p.push('<text x="' + (W / 2) + '" y="' + (-pad * 0.36) + '" text-anchor="middle" font-size="' + fs2 +
+         '" fill="#9aa7ba" font-weight="600" letter-spacing="' + (fs2 * 0.12) + '">▲ BACK</text>');
+  p.push('<text x="' + (W / 2) + '" y="' + (D + pad * 0.66) + '" text-anchor="middle" font-size="' + fs2 +
+         '" fill="#9aa7ba" font-weight="600" letter-spacing="' + (fs2 * 0.12) + '">▼ FRONT</text>');
+
+  /* draw bottom-up so higher layers paint over lower ones */
+  const ordered = state.devices
+    .map((d, i) => ({ d: d, i: i, z: zOf(d) }))
+    .sort((a, b) => (a.z - b.z) || (a.i - b.i));
+
+  for (const o of ordered) {
+    const dev = o.d, z = o.z;
+    const f = footprint(dev);
+    const zs = cableZones(dev);
+    const col = PALETTE[dev.ci % PALETTE.length];
+    const sel = dev.id === state.selId;
+    const bad = (A.devErr.get(dev.id) || 0) > 0;
+    const elevated = z > EPS;
+
+    for (const zo of zs) {
+      const out = zo.x < -EPS || zo.y < -EPS || zo.x + zo.w > W + EPS || zo.y + zo.h > D + EPS;
+      p.push('<rect x="' + zo.x + '" y="' + zo.y + '" width="' + zo.w + '" height="' + zo.h + '" ' +
+             'fill="' + col + '" fill-opacity="' + (elevated ? 0.09 : 0.13) + '" stroke="' + col +
+             '" stroke-opacity="' + (out ? 0.35 : (elevated ? 0.6 : 0.85)) + '" ' +
+             'stroke-width="' + (sw * 1.3) + '" stroke-dasharray="' + (S / 110) + ' ' + (S / 150) + '"/>');
+      if (zo.w > fs * 1.3 && zo.h > fs * 1.3) {
+        p.push('<text x="' + (zo.x + zo.w / 2) + '" y="' + (zo.y + zo.h / 2) + '" text-anchor="middle" ' +
+               'dominant-baseline="central" font-size="' + (fs2 * 0.95) + '" font-weight="700" fill="' + col +
+               '" fill-opacity="' + (elevated ? 0.65 : 0.9) + '">' + Math.round(zo.depth) + '</text>');
+      }
+    }
+
+    p.push('<g data-id="' + dev.id + '" style="cursor:grab">');
+    p.push('<rect x="' + f.x + '" y="' + f.y + '" width="' + f.w + '" height="' + f.h + '" rx="' + (S / 260) +
+           '" fill="' + col + '" fill-opacity="' + (elevated ? 0.78 : 0.93) + '" stroke="' +
+           (bad ? '#d93b2f' : '#0e1626') + '" stroke-opacity="' + (bad ? 1 : 0.25) + '" ' +
+           'stroke-width="' + (bad ? sw * 2.6 : sw * 1.4) + '"/>');
+
+    if (elevated) {
+      p.push('<rect x="' + f.x + '" y="' + f.y + '" width="' + f.w + '" height="' + f.h + '" rx="' + (S / 260) +
+             '" fill="url(#hatch)" pointer-events="none"/>');
+    }
+
+    if (sel) {
+      p.push('<rect x="' + (f.x - sw * 3) + '" y="' + (f.y - sw * 3) + '" width="' + (f.w + sw * 6) +
+             '" height="' + (f.h + sw * 6) + '" rx="' + (S / 200) + '" fill="none" stroke="#101828" ' +
+             'stroke-width="' + (sw * 1.8) + '" stroke-dasharray="' + (S / 90) + ' ' + (S / 130) + '"/>');
+    }
+
+    const showName = f.h > fs * 1.7 && f.w > fs * 2.6;
+    const showDims = f.h > fs * 3.4 && f.w > fs * 3.2;
+    const cx = f.x + f.w / 2, cy = f.y + f.h / 2;
+
+    if (showName) {
+      const t = fitText(dev.name, f.w - fs * 0.7, fs);
+      if (t) p.push('<text x="' + cx + '" y="' + (cy - (showDims ? fs * 0.62 : 0)) + '" text-anchor="middle" ' +
+                    'dominant-baseline="central" font-size="' + fs + '" font-weight="700" fill="#ffffff">' +
+                    esc(t) + '</text>');
+    }
+    if (showDims) {
+      p.push('<text x="' + cx + '" y="' + (cy + fs * 0.78) + '" text-anchor="middle" dominant-baseline="central" ' +
+             'font-size="' + fs2 + '" fill="#ffffff" fill-opacity="0.88">' + dev.w + '×' + dev.d + '×' + dev.h +
+             '</text>');
+    }
+
+    /* elevation badge: how far the device floats above the drawer floor */
+    if (elevated && f.w > fs2 * 2.2) {
+      const label = '↑' + Math.round(z);
+      const bh = fs2 * 1.5;
+      const bw = label.length * fs2 * 0.66 + fs2 * 0.85;
+      const bx = f.x + sw * 2.5, by = f.y + sw * 2.5;
+      p.push('<rect x="' + bx + '" y="' + by + '" width="' + bw + '" height="' + bh + '" rx="' + (bh / 2) +
+             '" fill="#0e1626" fill-opacity="0.85"/>');
+      p.push('<text x="' + (bx + bw / 2) + '" y="' + (by + bh / 2) + '" text-anchor="middle" ' +
+             'dominant-baseline="central" font-size="' + (fs2 * 0.95) + '" font-weight="700" fill="#fff">' +
+             esc(label) + '</text>');
+    }
+    p.push('</g>');
+  }
+
+  svg.innerHTML = p.join('');
+  scheduleSave();
+}
+
+/* ============================== rendering: sidebar ============================== */
+function renderList() {
+  const list = $('list');
+  list.innerHTML = '';
+  if (!state.devices.length) {
+    list.innerHTML = '<p class="hint">No devices yet — click <b>+ Add</b>.</p>';
+    return;
+  }
+  for (const dev of state.devices) {
+    const row = document.createElement('div');
+    row.className = 'row-item' + (dev.id === state.selId ? ' sel' : '');
+    row.dataset.id = dev.id;
+    const up = dev.below ? '↑ ' : '';
+    row.innerHTML =
+      '<span class="dot" style="background:' + PALETTE[dev.ci % PALETTE.length] + '"></span>' +
+      '<span class="nm">' + esc(dev.name) + '</span>' +
+      '<span class="dm">' + up + dev.w + '×' + dev.d + '×' + dev.h + '</span>';
+    row.addEventListener('click', function () { select(dev.id); });
+    list.appendChild(row);
+  }
+}
+
+function syncList() {
+  const list = $('list');
+  for (const dev of state.devices) {
+    const row = list.querySelector('.row-item[data-id="' + dev.id + '"]');
+    if (!row) continue;
+    row.querySelector('.nm').textContent = dev.name;
+    row.querySelector('.dm').textContent = (dev.below ? '↑ ' : '') + dev.w + '×' + dev.d + '×' + dev.h;
+  }
+}
+
+function elevText(dev) {
+  const z = Math.round(zOf(dev)), lvl = levelOf(dev);
+  return (lvl
+      ? 'Elevation <b>' + z + ' mm</b> above the floor (level ' + (lvl + 1) + ')'
+      : 'On the <b>drawer floor</b>') +
+    ' · top at <b>' + Math.round(z + dev.h) + ' mm</b> of ' + state.drawer.h + ' mm';
+}
+
+function renderEditor() {
+  const el = $('editor');
+  const dev = getDev(state.selId);
+  if (!dev) {
+    el.innerHTML = '<p class="hint">Select a device in the list or on the plan to edit it.</p>';
+    return;
+  }
+
+  /* candidate parents: anything that isn't this device or stacked on it */
+  const forbidden = new Set([dev.id].concat(descendants(dev.id).map(d => d.id)));
+  const cands = state.devices.filter(d => !forbidden.has(d.id))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const parentOpts = '<option value="">— drawer floor —</option>' +
+    cands.map(d => '<option value="' + esc(d.id) + '"' + (dev.below === d.id ? ' selected' : '') + '>' +
+      esc(d.name) + ' (' + d.w + '×' + d.d + ') — height ' + d.h + '</option>').join('');
+
+  let cablesHtml = '';
+  for (let i = 0; i < 2; i++) {
+    const c = dev.cables[i] || { side: 'none', depth: 0 };
+    cablesHtml +=
+      '<div class="cable">' +
+        '<span class="cnum">Cable ' + (i + 1) + '</span>' +
+        '<select data-c="' + i + '" data-k="side">' +
+          SIDES.map(s => '<option value="' + s + '"' + (c.side === s ? ' selected' : '') + '>' +
+            (s === 'none' ? '— none —' : s) + '</option>').join('') +
+        '</select>' +
+        '<input type="number" min="0" step="5" data-c="' + i + '" data-k="depth" value="' + (c.depth || 0) + '"' +
+          (c.side === 'none' ? ' disabled' : '') + '>' +
+        '<span class="unit">mm</span>' +
+      '</div>';
+  }
+
+  el.innerHTML =
+    '<div class="field"><label>Name</label><input type="text" data-k="name" value="' + esc(dev.name) + '"></div>' +
+    '<div class="grid3">' +
+      '<div class="field"><label>Width</label><input type="number" min="1" step="1" data-k="w" value="' + dev.w + '"></div>' +
+      '<div class="field"><label>Depth</label><input type="number" min="1" step="1" data-k="d" value="' + dev.d + '"></div>' +
+      '<div class="field"><label>Height</label><input type="number" min="1" step="1" data-k="h" value="' + dev.h + '"></div>' +
+    '</div>' +
+    '<div class="field"><label>Sits on top of (stacking)</label>' +
+      '<select data-k="below">' + parentOpts + '</select></div>' +
+    '<div class="elev" id="elevInfo">' + elevText(dev) + '</div>' +
+    '<div class="field" style="margin-bottom:2px;margin-top:10px"><label>Cable space needed (up to 2 sides)</label></div>' +
+    cablesHtml +
+    '<div class="btns">' +
+      '<button data-act="rot">↻ Rotate</button>' +
+      '<button data-act="dup">Duplicate</button>' +
+      '<button data-act="del" class="danger">Delete</button>' +
+    '</div>' +
+    '<div class="hint" id="posInfo">x ' + dev.x + ' · y ' + dev.y + (dev.rot ? ' · rotated 90°' : '') + '</div>';
+}
+
+function updatePosInfo() {
+  const el = $('posInfo');
+  const dev = getDev(state.selId);
+  if (el && dev) el.textContent = 'x ' + dev.x + ' · y ' + dev.y + (dev.rot ? ' · rotated 90°' : '');
+  const ev = $('elevInfo');
+  if (ev && dev) ev.innerHTML = elevText(dev);
+}
+
+function renderBanner() {
+  const b = $('banner');
+  const n = state.devices.length;
+  if (!n) {
+    b.innerHTML = '<div class="verdict neutral">Add devices to start planning</div>';
+    return;
+  }
+  const A = analyze();
+  if (!A.errors.length) {
+    const stacked = state.devices.filter(d => d.below).length;
+    const w = A.warns.length;
+    b.innerHTML = '<div class="verdict ok">✓ All ' + n + ' device' + (n > 1 ? 's' : '') + ' fit in ' +
+      state.drawer.w + ' × ' + state.drawer.d + ' × ' + state.drawer.h + ' mm' +
+      (stacked ? ' <span class="sub">· ' + stacked + ' stacked</span>' : '') +
+      (w ? ' <span class="sub">· ' + w + ' note' + (w > 1 ? 's' : '') + '</span>' : '') + '</div>';
+  } else {
+    const e = A.errors;
+    b.innerHTML = '<div class="verdict bad">✕ ' + e.length + ' problem' + (e.length > 1 ? 's' : '') +
+      ' — this layout does not fit yet</div>' +
+      '<ul class="issues">' + e.slice(0, 7).map(m => '<li>' + esc(m) + '</li>').join('') +
+      (e.length > 7 ? '<li>… and ' + (e.length - 7) + ' more</li>' : '') + '</ul>';
+  }
+}
+
+function updateStats() {
+  const W = state.drawer.w, D = state.drawer.d, H = state.drawer.h;
+
+  let devArea = 0, cableArea = 0, maxTop = 0, stacked = 0;
+  const rects = [];
+  for (const d of state.devices) {
+    const f = footprint(d);
+    devArea += d.w * d.d;
+    maxTop = Math.max(maxTop, zOf(d) + d.h);
+    if (d.below) stacked++;
+    rects.push(f);
+    for (const z of cableZones(d)) { cableArea += z.w * z.h; rects.push(z); }
+  }
+
+  const g = 4;
+  const nx = Math.ceil(W / g), ny = Math.ceil(D / g);
+  const cells = new Uint8Array(nx * ny);
+  for (const r of rects) {
+    const x0 = Math.max(0, Math.floor(r.x / g)), x1 = Math.min(nx, Math.ceil((r.x + r.w) / g));
+    const y0 = Math.max(0, Math.floor(r.y / g)), y1 = Math.min(ny, Math.ceil((r.y + r.h) / g));
+    for (let y = y0; y < y1; y++) {
+      const base = y * nx;
+      for (let x = x0; x < x1; x++) cells[base + x] = 1;
+    }
+  }
+  let usedCells = 0;
+  for (let i = 0; i < cells.length; i++) usedCells += cells[i];
+  const unionArea = usedCells * g * g;
+  const total = W * D;
+  const pct = total > 0 ? Math.min(100, (unionArea / total) * 100) : 0;
+  const fmt = v => Math.round(v).toLocaleString('en-US');
+
+  $('status').innerHTML =
+    '<div class="statbar"><div class="fill" style="width:' + pct.toFixed(1) + '%' + (pct > 100 ? ';background:#d93b2f' : '') + '"></div></div>' +
+    '<div class="stats">' +
+      '<span><b>' + pct.toFixed(0) + '%</b> of floor used</span>' +
+      '<span>Devices <b>' + fmt(devArea) + '</b> mm²</span>' +
+      '<span>Cable space <b>' + fmt(cableArea) + '</b> mm²</span>' +
+      '<span>Max height <b>' + Math.round(maxTop) + '</b> / ' + H + ' mm</span>' +
+      '<span>Stacked <b>' + stacked + '</b> of ' + state.devices.length + '</span>' +
+      '<span>Floor <b>' + fmt(total) + '</b> mm²</span>' +
+    '</div>';
+}
+
+function refreshAll() {
+  renderList();
+  renderEditor();
+  drawCanvas();
+  renderBanner();
+  updateStats();
+}
+
+/* ============================== devices ============================== */
+function select(id) {
+  state.selId = id;
+  renderList();
+  renderEditor();
+  drawCanvas();
+}
+
+function addDevice(def) {
+  const n = state.devices.length;
+  const dev = Object.assign({
+    id: 'd' + (state.nextId++),
+    name: 'Device ' + (n + 1),
+    w: 120, d: 80, h: 30,
+    rot: 0, x: 0, y: 0, below: null,
+    ci: n % PALETTE.length,
+    cables: [{ side: 'back', depth: 30 }, { side: 'none', depth: 0 }]
+  }, def || {});
+
+  state.devices.push(dev);
+  const spot = findFreeSpot(dev);
+  dev.x = spot.x; dev.y = spot.y; dev.rot = spot.rot || 0;
+
+  state.selId = dev.id;
+  refreshAll();
+  return dev;
+}
+
+function deleteDevice(dev) {
+  const i = state.devices.indexOf(dev);
+  if (i < 0) return;
+  /* children lose their support → re-parent to whatever was under the deleted device */
+  for (const k of state.devices) if (k.below === dev.id) k.below = dev.below || null;
+  state.devices.splice(i, 1);
+  if (state.selId === dev.id) state.selId = state.devices.length ? state.devices[Math.max(0, i - 1)].id : null;
+  refreshAll();
+}
+
+function duplicateDevice(dev) {
+  const copy = {
+    id: 'd' + (state.nextId++),
+    name: dev.name + ' copy',
+    w: dev.w, d: dev.d, h: dev.h,
+    rot: dev.rot, x: dev.x + 20, y: dev.y + 20, below: null,
+    ci: state.devices.length % PALETTE.length,
+    cables: dev.cables.map(c => ({ side: c.side, depth: c.depth }))
+  };
+  state.devices.push(copy);
+  const spot = findFreeSpot(copy);
+  copy.x = spot.x; copy.y = spot.y;
+  state.selId = copy.id;
+  refreshAll();
+}
+
+function unstackAll() {
+  for (const d of state.devices) d.below = null;
+  refreshAll();
+}
+
+/* ============================== sample data ============================== */
+function loadSample() {
+  flushSave();
+
+  state.drawer = { w: 600, d: 300, h: 69, gap: 10, constrainInside: true };
+  state.devices = [];
+  state.nextId = 1;
+
+  const defs = [
+    { name: 'Power strip',    w: 320, d: 55,  h: 40, cables: [{ side: 'right', depth: 50 }, { side: 'none',  depth: 0 }] },
+    { name: 'Mini PC',        w: 130, d: 125, h: 50, cables: [{ side: 'back',  depth: 40 }, { side: 'front', depth: 30 }] },
+    { name: 'USB-C hub',      w: 110, d: 60,  h: 18, cables: [{ side: 'back',  depth: 30 }, { side: 'left',  depth: 25 }] },
+    { name: 'Network switch', w: 160, d: 100, h: 30, cables: [{ side: 'back',  depth: 35 }, { side: 'none',  depth: 0 }] },
+    { name: 'External SSD',   w: 105, d: 55,  h: 15, cables: [{ side: 'back',  depth: 25 }, { side: 'none',  depth: 0 }] }
+  ];
+
+  const made = defs.map((d, i) => Object.assign({
+    id: 'd' + (state.nextId++), rot: 0, x: 0, y: 0, below: null, ci: i % PALETTE.length
+  }, d));
+
+  state.devices = made;
+
+  /* demo stack: SSD rides on the network switch (30 + 10 + 15 = 55 mm ≤ 69 mm) */
+  const sw = made.find(d => d.name === 'Network switch');
+  const ssd = made.find(d => d.name === 'External SSD');
+  ssd.below = sw.id;
+  centerOnParent(ssd);
+
+  state.selId = made[0].id;
+
+  autoArrangeSilent();
+
+  const name = uniqueName('Sample devices');
+  state.currentLayout = name;
+  state.layouts[name] = snapshot();
+
+  syncDrawerInputs();
+  renderLayoutUI();
+  writeStore();
+  refreshAll();
+}
+
+/* ============================== drawer controls ============================== */
+function buildPresetSelect() {
+  const sel = $('preset');
+  sel.innerHTML = '';
+  PRESETS.forEach(([d, w]) => {
+    const o = document.createElement('option');
+    o.value = w + 'x' + d;
+    o.textContent = 'Tiefe ' + d + ' × Breite ' + w + ' mm';
+    sel.appendChild(o);
+  });
+  const c = document.createElement('option');
+  c.value = 'custom';
+  c.textContent = 'Custom…';
+  sel.appendChild(c);
+}
+
+function syncPresetSelect() {
+  const sel = $('preset');
+  const key = state.drawer.w + 'x' + state.drawer.d;
+  sel.value = PRESETS.some(([d, w]) => (w + 'x' + d) === key) ? key : 'custom';
+}
+
+function syncDrawerInputs() {
+  $('dw').value = state.drawer.w;
+  $('dd').value = state.drawer.d;
+  $('dh').value = state.drawer.h;
+  $('dgap').value = state.drawer.gap;
+  $('cin').checked = state.drawer.constrainInside;
+  $('snapsel').value = String(state.snap);
+  syncPresetSelect();
+}
+
+function numVal(el, fallback, min, max) {
+  const v = parseFloat(el.value);
+  if (!isFinite(v)) return fallback;
+  return Math.min(max, Math.max(min, v));
+}
+
+function bindDrawerControls() {
+  $('preset').addEventListener('change', function (e) {
+    if (e.target.value === 'custom') return;
+    const parts = e.target.value.split('x');
+    state.drawer.w = +parts[0];
+    state.drawer.d = +parts[1];
+    $('dw').value = state.drawer.w;
+    $('dd').value = state.drawer.d;
+    drawCanvas(); renderBanner(); updateStats();
+  });
+
+  $('dw').addEventListener('input', function (e) {
+    state.drawer.w = numVal(e.target, state.drawer.w, 50, 4000);
+    syncPresetSelect(); drawCanvas(); renderBanner(); updateStats();
+  });
+  $('dd').addEventListener('input', function (e) {
+    state.drawer.d = numVal(e.target, state.drawer.d, 50, 4000);
+    syncPresetSelect(); drawCanvas(); renderBanner(); updateStats();
+  });
+  $('dh').addEventListener('input', function (e) {
+    state.drawer.h = numVal(e.target, state.drawer.h, 10, 500);
+    drawCanvas(); renderBanner(); updateStats();
+  });
+  $('dgap').addEventListener('input', function (e) {
+    state.drawer.gap = numVal(e.target, state.drawer.gap, 0, 200);
+    drawCanvas(); renderBanner(); updateStats();
+    updatePosInfo();
+  });
+  $('cin').addEventListener('change', function (e) {
+    state.drawer.constrainInside = e.target.checked;
+    drawCanvas(); renderBanner(); updateStats();
+  });
+  $('snapsel').addEventListener('change', function (e) {
+    state.snap = parseFloat(e.target.value) || 5;
+    scheduleSave();
+  });
+}
+
+/* ============================== editor events ============================== */
+function bindEditor() {
+  const el = $('editor');
+
+  el.addEventListener('input', function (e) {
+    const t = e.target;
+    const dev = getDev(state.selId);
+    if (!dev) return;
+
+    if (t.dataset.k === 'below') {
+      const newParent = t.value || null;
+      dev.below = newParent;
+      if (newParent) centerOnParent(dev);
+      renderList(); drawCanvas(); renderBanner(); updateStats(); updatePosInfo();
+      return;
+    }
+
+    if (t.dataset.c !== undefined && t.dataset.c !== '') {
+      const i = +t.dataset.c;
+      if (!dev.cables[i]) dev.cables[i] = { side: 'none', depth: 0 };
+      if (t.dataset.k === 'side') {
+        dev.cables[i].side = t.value;
+        const depthInput = t.parentElement.querySelector('input[data-k="depth"]');
+        if (depthInput) {
+          depthInput.disabled = (t.value === 'none');
+          if (t.value !== 'none' && (!depthInput.value || +depthInput.value === 0)) {
+            depthInput.value = 30;
+            dev.cables[i].depth = 30;
+          }
+        }
+      } else if (t.dataset.k === 'depth') {
+        dev.cables[i].depth = Math.max(0, parseFloat(t.value) || 0);
+      }
+    } else if (t.dataset.k === 'name') {
+      dev.name = t.value || 'Device';
+    } else if (t.dataset.k === 'w' || t.dataset.k === 'd' || t.dataset.k === 'h') {
+      dev[t.dataset.k] = Math.max(1, parseFloat(t.value) || 1);
+    }
+
+    syncList();
+    drawCanvas();
+    renderBanner();
+    updateStats();
+  });
+
+  el.addEventListener('click', function (e) {
+    const b = e.target.closest('button[data-act]');
+    if (!b) return;
+    const dev = getDev(state.selId);
+    if (!dev) return;
+    const act = b.dataset.act;
+    if (act === 'rot') { rotateSubtree(dev); refreshAll(); }
+    else if (act === 'dup') { duplicateDevice(dev); }
+    else if (act === 'del') { deleteDevice(dev); }
+  });
+}
+
+/* ============================== canvas interaction ============================== */
+let drag = null;
+
+function toMM(e) {
+  const ctm = svg.getScreenCTM();
+  if (!ctm) return { x: 0, y: 0 };
+  const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
+  return { x: pt.x, y: pt.y };
+}
+
+/* all devices under a point, highest layer first */
+function devicesAt(x, y) {
+  const hits = [];
+  state.devices.forEach((d, i) => {
+    const f = footprint(d);
+    if (x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h) hits.push({ d: d, z: zOf(d), i: i });
+  });
+  hits.sort((a, b) => (b.z - a.z) || (b.i - a.i));
+  return hits.map(h => h.d);
+}
+
+function bindCanvas() {
+  svg.addEventListener('pointerdown', function (e) {
+    const p = toMM(e);
+    const hits = devicesAt(p.x, p.y);
+
+    if (!hits.length) { select(null); return; }
+    const dev = hits[0];
+    if (state.selId !== dev.id) select(dev.id);
+
+    /* dragging moves the whole stack above the grabbed device */
+    const members = [dev, ...descendants(dev.id)];
+    drag = {
+      id: dev.id,
+      ox: p.x - dev.x, oy: p.y - dev.y,
+      members: members.map(m => ({ d: m, dx: m.x - dev.x, dy: m.y - dev.y })),
+      moved: false,
+      hits: hits.map(h => h.id)
+    };
+    try { svg.setPointerCapture(e.pointerId); } catch (err) {}
+    svg.style.cursor = 'grabbing';
+    e.preventDefault();
+  });
+
+  svg.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    const dev = getDev(drag.id);
+    if (!dev) return;
+
+    const p = toMM(e);
+    let nx = p.x - drag.ox, ny = p.y - drag.oy;
+
+    if (!e.altKey && state.snap) {
+      nx = Math.round(nx / state.snap) * state.snap;
+      ny = Math.round(ny / state.snap) * state.snap;
+    }
+    nx = Math.round(nx); ny = Math.round(ny);
+    if (nx !== dev.x || ny !== dev.y) drag.moved = true;
+
+    for (const m of drag.members) { m.d.x = nx + m.dx; m.d.y = ny + m.dy; }
+
+    drawCanvas();
+    renderBanner();
+    updateStats();
+    updatePosInfo();
+  });
+
+  function endDrag(e) {
+    if (!drag) return;
+    const wasDrag = drag;
+    drag = null;
+    svg.style.cursor = '';
+    try { svg.releasePointerCapture(e.pointerId); } catch (err) {}
+
+    /* a plain click on a stack cycles to the next device at that spot */
+    if (!wasDrag.moved && wasDrag.hits.length > 1) {
+      const idx = wasDrag.hits.indexOf(state.selId);
+      if (idx >= 0) select(wasDrag.hits[(idx + 1) % wasDrag.hits.length]);
+    }
+    updatePosInfo();
+  }
+  svg.addEventListener('pointerup', endDrag);
+  svg.addEventListener('pointercancel', endDrag);
+
+  svg.addEventListener('pointermove', function (e) {
+    if (drag) return;
+    const p = toMM(e);
+    svg.style.cursor = devicesAt(p.x, p.y).length ? 'grab' : 'default';
+  });
+}
+
+/* ============================== keyboard ============================== */
+function bindKeys() {
+  window.addEventListener('keydown', function (e) {
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+
+    const dev = getDev(state.selId);
+    if (!dev) return;
+
+    const s = state.snap || 1;
+    const step = e.shiftKey ? s * 10 : s;
+    let handled = true;
+
+    switch (e.key) {
+      case 'ArrowLeft':  translateSubtree(dev, -step, 0); break;
+      case 'ArrowRight': translateSubtree(dev,  step, 0); break;
+      case 'ArrowUp':    translateSubtree(dev, 0, -step); break;
+      case 'ArrowDown':  translateSubtree(dev, 0,  step); break;
+      case 'r': case 'R': rotateSubtree(dev); break;
+      case 'Delete': case 'Backspace': deleteDevice(dev); return;
+      default: handled = false;
+    }
+    if (!handled) return;
+    e.preventDefault();
+    drawCanvas(); renderBanner(); updateStats(); updatePosInfo();
+  });
+}
+
+/* ============================== init ============================== */
+function init() {
+  buildPresetSelect();
+  bindDrawerControls();
+  bindEditor();
+  bindCanvas();
+  bindKeys();
+
+  $('layoutSel').addEventListener('change', function (e) { openLayout(e.target.value); });
+  $('layoutName').addEventListener('change', function (e) { renameLayout(e.target.value); });
+  $('newBtn').addEventListener('click', function () { createLayout('blank'); });
+  $('copyBtn').addEventListener('click', function () { createLayout('copy'); });
+  $('delBtn').addEventListener('click', deleteLayout);
+
+  $('expBtn').addEventListener('click', exportJSON);
+  $('impBtn').addEventListener('click', function () { $('impFile').click(); });
+  $('impFile').addEventListener('change', importJSON);
+
+  $('addBtn').addEventListener('click', function () { addDevice(); });
+  $('autoBtn').addEventListener('click', autoArrange);
+  $('stackBtn').addEventListener('click', autoStack);
+  $('sampleBtn').addEventListener('click', loadSample);
+  $('clearBtn').addEventListener('click', function () {
+    state.devices = []; state.selId = null; refreshAll();
+  });
+  $('renumBtn').addEventListener('click', function () {
+    state.devices.forEach((d, i) => d.ci = i % PALETTE.length);
+    refreshAll();
+  });
+  $('unstackBtn').addEventListener('click', unstackAll);
+
+  window.addEventListener('beforeunload', flushSave);
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) flushSave();
+  });
+
+  const restored = loadStore();
+  syncDrawerInputs();
+  if (restored) {
+    renderLayoutUI();
+    flashSaved();
+    refreshAll();
+  } else {
+    loadSample();
+  }
+}
+
+init();
+})();
+</script>
+</body>
+</html>
+
+							<script>
+                            	
+							</script>
+                        </body>
+                        </html>
+                    
