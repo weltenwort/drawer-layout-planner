@@ -49,7 +49,7 @@ stacked devices held apart by 3D-printed brackets.
 The library has a shared catalog of physical device definitions, each with a bounding box
 `(w, d, h)` and up to two cable clearance strips `(side, depth)`. A layout is a rectangular drawer
 `(w, d, h)` plus a list of **instances**; each instance references one definition and adds its own
-rotation (`0°` or `90°`), integer position `(x, y)`, colour and a tie-break `rank`. Multiple
+rotation (`0°`, `90°`, `180°`, or `270°`), integer position `(x, y)`, colour and a tie-break `rank`. Multiple
 instances of the same definition may appear in one layout or across layouts, and editing a
 definition's dimensions updates every instance of it. Stacking is **not stored**: a runtime support
 forest is derived from instance geometry. Instance C sits on instance H when C's footprint is fully

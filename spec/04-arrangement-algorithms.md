@@ -18,15 +18,19 @@ stored stack map is consulted.
 | `parts[]` | `{dev, x, y, w, h, rot}` — each member's **rotated** footprint, translated so the union bbox starts at `(0,0)` |
 | `zs[]` | Each member's cable zones, translated by the same offset |
 
-`itemAt(item, dx, dy, rot)` places the bbox at `(dx, dy)` and optionally rotates the whole thing:
+`itemAt(item, dx, dy, rot)` places the bbox at `(dx, dy)` and optionally rotates the whole thing
+clockwise by `rot ∈ {0, 90, 180, 270}`:
 
 ```js
-rot = 90 :  { x: H0 − (r.y + r.h),  y: r.x,  w: r.h,  h: r.w }   // clockwise about the bbox
+rot = 0   :  { x: r.x,               y: r.y,               w: r.w, h: r.h }
+rot = 90  :  { x: H0 − (r.y + r.h),  y: r.x,               w: r.h, h: r.w }
+rot = 180 :  { x: W0 − (r.x + r.w),  y: H0 − (r.y + r.h),  w: r.w, h: r.h }
+rot = 270 :  { x: r.y,               y: W0 − (r.x + r.w),  w: r.h, h: r.w }
 ```
 
-Part rotations toggle (`0 ↔ 90`) and zone rectangles transform the same way, so the composite stays
-rigid and consistent. Members' `z` values are untouched — auto-arrange moves things **horizontally
-only**.
+Part rotations advance by the same `rot` modulo 360° (`rot = (part.rot + rot) mod 360`) and zone
+rectangles transform the same way, so the composite stays rigid and consistent. Members' `z`
+values are untouched — auto-arrange moves things **horizontally only**.
 
 ---
 
@@ -35,7 +39,7 @@ only**.
 Bottom-left packer over rigid stack items.
 
 1. Collect roots via `stackRoots()` and build a `StackItem` for each.
-2. **Candidate coordinates.** For each item, both rotations:
+2. **Candidate coordinates.** For each item, all four rotations (`0`, `90`, `180`, `270`):
    - Start with `xs = {0}`, `ys = {0}`.
    - For every already-placed item, add `p.f.x`, `p.f.x + p.f.w`, `p.f.x − fw` to `xs` (and the
      equivalents for `y`), plus the four edges of every placed cable zone.
@@ -47,7 +51,7 @@ Bottom-left packer over rigid stack items.
    - zone ⇄ placed footprint: no overlap (either direction);
    - in **strict** mode only: zone ⇄ zone: no overlap.
 4. **Choice.** Among feasible candidates sort by `(y, x, rot)` and take the first — lowest,
-   then leftmost, then unrotated.
+   then leftmost, then least clockwise rotation (`0` before `90` before `180` before `270`).
 5. **Failure.** An item with no feasible candidate is still recorded at `(0,0)` with `ok: false`.
 6. **Multiple attempts.** Three orderings × two strictness modes are tried:
 
@@ -85,13 +89,13 @@ for dev of order:
         if area(host) <= area(dev): continue
         if host is a descendant of dev: continue           // cycle guard
         if zOf(host) + host.h + gap + stackHeight(dev) > drawer.h: continue
-        for rot in [current rot, other 90° orientation]:
+        for rot in rotations ordered from current: [current, +90°, +180°, +270°]:
             if footprint(dev, rot) fits inside footprint(host):
                 spot = findChildSpotInHost(dev, host, fw, fh)
                 if spot: accept host, target=(spot, rot); break
         if accepted host: break
     if host accepted:
-        rotate dev subtree if required rotation differs
+        rotate dev subtree by the exact delta to target rot
         translate dev subtree to target (keeping descendants rigidly attached)
 ```
 
@@ -128,7 +132,7 @@ relocation/unstacking. A brute-force scan (`scanSpot`) on a **10 mm grid**:
 ```
 for y = 0 … drawer.d step 10
   for x = 0 … drawer.w step 10
-    for rot in (0, 90)
+    for rot in (0, 90, 180, 270)
       reject if footprint leaves the floor
       reject if any zone leaves the floor when constrainInside
       reject if footprint or any zone overlaps an existing device's footprint or zone
@@ -154,7 +158,7 @@ or sit inside any existing footprint — new instances are floor-level. Optional
 | `+ New` (Device library) | Creates a new shared definition only and opens it in the Definition editor; places no instance |
 | `+ Place` / `+ Place in layout` | Places an instance of an existing definition via `findFreeSpot`, floor-level, and selects it |
 | `Duplicate` | Places another instance of the same definition via `findFreeSpot`, floor-level |
-| `↻ Rotate` | Rotates the selected derived subtree rigidly; re-derives support afterwards |
+| `↻ Rotate` | Rotates the selected derived subtree rigidly 90° clockwise (cycling `0° → 90° → 180° → 270° → 0°`); re-derives support and cable zones afterwards |
 | Editor `Sits on top of` | Host choice positions the subtree onto the host (avoiding existing children when possible); if no free interior spot exists or the chosen device would not become direct host, it is a no-op with an inline notice and the dropdown refreshes to the real host. Floor choice relocates it to a free floor spot, or no-ops with a notice if none exists |
 | `Send to back` / `Bring to top` | Adjusts persisted `rank`, changing tie-break order among identical footprints |
 

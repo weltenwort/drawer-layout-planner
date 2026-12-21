@@ -8,8 +8,11 @@ follows from it, and where it would have to change if you want something differe
 ## 1. Geometric assumptions
 
 ### A1 — Devices are axis-aligned boxes
-No rotation other than 0° and 90°. No tilted, round, L-shaped or overhanging devices. A device
-with a non-rectangular outline must be entered as its bounding box, which is conservative.
+Only axis-aligned quarter-turn rotations (0°, 90°, 180°, 270°) about the vertical axis. A 180°
+turn keeps the 0° footprint extents and a 270° turn keeps the 90° extents, but their cable zones
+differ because the declared sides rotate with the device. No tilted, round, L-shaped or
+overhanging devices. A device with a non-rectangular outline must be entered as its bounding box,
+which is conservative.
 
 ### A2 — The drawer is an open rectangular box
 Flat floor, vertical walls, uniform usable height. No wall thickness, no internal rails, no front
@@ -223,7 +226,7 @@ Useful as a regression checklist when changing the model:
 | T13 | Import a v2/v3 export or v4 fixture with stale stack links | Loads/migrates; definitions hoisted/shared, geometry re-derives support, valid contained stacks survive, stale/overhanging links vanish |
 | T14 | Import a library with a clashing name, choose Cancel | Both kept; newcomer renamed `… 2` |
 | T15 | Delete the only layout | Refused with an alert |
-| T16 | Rotate a stacked host's subtree | Whole subtree turns rigidly if it still fits; elevation unchanged while containment holds. Rotating a child out of its host makes it floor-level |
+| T16 | Rotate a stacked host's subtree | Whole subtree turns rigidly through all four orientations (`0 → 90 → 180 → 270 → 0`); cable zones rotate with each member. Elevation unchanged while containment holds. Rotating a child out of its host makes it floor-level |
 | T17 | Place two instances of one definition, edit its height on one instance | Both instances in all layouts show the new height; support/elevation re-derived |
 | T18 | Duplicate a layout, unstack one copy | Other layout's placements/ranks unchanged; geometry-derived stacks are independent |
 | T19 | Drag a stacked child fully off its host | Immediately floor-level (`z = 0`), no hatch/badge; dragging it back fully inside restores derived stacking |

@@ -3,7 +3,7 @@
 ## 1. Footprint
 
 ```
-rot = 0                      rot = 90
+rot = 0 / 180                rot = 90 / 270
 ┌──────────┐ w               ┌────┐
 │          │                 │    │ d
 │          │ d               │    │
@@ -11,17 +11,23 @@ rot = 0                      rot = 90
        y                     w
 ```
 
-`footprint(dev)` returns `{x, y, w: dev.d, h: dev.w}` when `rot === 90`, else `{x, y, w: dev.w,
-h: dev.d}`. `x, y` is the top-left of the footprint in both cases.
+`footprint(dev)` returns `{x, y, w: dev.d, h: dev.w}` when `rot` is `90` or `270`, else
+`{x, y, w: dev.w, h: dev.d}`. `x, y` is the top-left of the footprint in all four orientations.
+The two orientations that share a footprint shape are not equivalent: a `180°` turn keeps the
+`0°` extents but changes which edges the device's declared cable sides occupy (and similarly
+`270°` versus `90°`).
 
-Rotating about the centre (`rotateSubtree`) keeps the stack visually in place:
+Rotating about the centre (`rotateSubtreeBy`) keeps the stack visually in place:
 
 ```
 c   = centre of the root's old footprint
 for each member:  (dx, dy) = its centre − c
-   toggle rot
-   new centre = (c.x − dy, c.y + dx)      // +90° clockwise in screen coordinates
+   rot = (rot + delta) mod 360
+   new centre = rotate(dx, dy, delta) about c   // clockwise in screen coordinates
 ```
+
+For the 90° case `rotate(dx, dy, 90) = (−dy, dx)`; `180°` maps to `(−dx, −dy)` and `270°` to
+`(dy, −dx)`.
 
 ### 1.1 Derived support forest
 
@@ -59,28 +65,28 @@ containedIn(A, B) =
 ## 2. Cable zones
 
 A zone is a strip along one edge of the footprint, `depth` mm thick, spanning the **full edge
-length**. Sides are given in the device's unrotated frame and are mapped through the rotation.
+length**. Sides are given in the device's unrotated frame and are mapped through the rotation:
+advance the side clockwise along `back → right → front → left → back` by `rot / 90` quarter-turns.
 
-### `rot = 0` — sides map to themselves
+| declared `side` | `rot = 0` | `rot = 90` | `rot = 180` | `rot = 270` |
+|---|---|---|---|---|
+| `back` | back | right | front | left |
+| `front` | front | left | back | right |
+| `left` | left | back | right | front |
+| `right` | right | front | left | back |
 
-| `side` | Rectangle |
+The rectangle is then placed on the **post-rotation physical side** of the footprint `(fx, fy, fw,
+fh)`:
+
+| physical side | Rectangle |
 |---|---|
 | `back` | `(fx, fy − depth, fw, depth)` |
 | `front` | `(fx, fy + fh, fw, depth)` |
 | `left` | `(fx − depth, fy, depth, fh)` |
 | `right` | `(fx + fw, fy, depth, fh)` |
 
-### `rot = 90` — sides rotate clockwise
-
-| declared `side` | ends up on | Rectangle |
-|---|---|---|
-| `back` | right | `(fx + fw, fy, depth, fh)` |
-| `front` | left | `(fx − depth, fy, depth, fh)` |
-| `left` | back | `(fx, fy − depth, fw, depth)` |
-| `right` | front | `(fx, fy + fh, fw, depth)` |
-
-Zones carry their `side` (post-rotation) and `depth` so the renderer can print the number and the
-validator can name them in messages.
+Zones carry their physical `side` (post-rotation) and `depth` so the renderer can print the number
+and the validator can name them in messages.
 
 **Zones inherit the device's vertical band.** A cable leaving a device at elevation 40 mm is
 assumed to travel horizontally at that height; the model has no separate vertical extent for a

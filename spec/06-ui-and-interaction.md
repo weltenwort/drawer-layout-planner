@@ -76,11 +76,11 @@ updates the catalog row, placed list, instance overlay (if open), plan, banner a
 | Shared definition reference | Shows the definition name, `w×d×h`, and instance count across layouts; `Edit` selects that definition in the Device library editor (leaving the instance selected) |
 | **Sits on top of** | Label “move onto host”. Lists every active instance that is not the selected one or a descendant **and whose footprint can contain the selected footprint in either orientation**, sorted by name, with size and height. `— drawer floor —` relocates the selected subtree to a free floor spot so it is no longer contained by a host; if no floor spot is found it keeps the current position and shows a notice. Choosing a host rotates the subtree 90° only if needed to fit, positions it inside the host (centring when free, otherwise an edge-contact spot avoiding existing children), and adjusts `rank` when identical footprints need the selected device placed directly above the host. If the chosen host has no free interior spot (or geometry would otherwise make a different device the direct host), the move is a **no-op** that restores the previous geometry/rank, shows a visible inline notice in the editor, and refreshes the dropdown back to the actual current host/floor |
 | Elevation readout | `On the drawer floor · top at X mm of H mm` or `Elevation Z mm above the floor (level N) on HOST · top at T mm of H mm`. Recomputed live from the geometry-derived support forest |
-| Rotate | Rotates the **derived subtree** rigidly about the selected instance's footprint centre; updates only this instance and its descendants. After rotating, support re-derives from geometry (a child may peel off to the floor or re-parent) |
+| Rotate | Rotates the **derived subtree** rigidly 90° clockwise about the selected instance's footprint centre, cycling through all four orientations (`0° → 90° → 180° → 270° → 0°`); updates only this instance and its descendants. Each orientation has its own footprint and/or cable-zone placement. After rotating, support re-derives from geometry (a child may peel off to the floor or re-parent) |
 | Duplicate | Creates another **instance** of the same definition (no new definition), placed floor-level via `findFreeSpot` with the next `rank`, colour advances |
 | Delete | Removes only the selected instance; deleting a host lets geometry re-parent contained children to the next enclosing device or the floor. The definition stays in the Device library |
 | Send to back / Bring to top | Adjusts persisted `rank` to the lowest/highest value; matters for identical footprints (higher rank sits on top). Deterministic tie-break order |
-| Position readout | `x · y` and `· rotated 90°` when rotated; updated live during a drag |
+| Position readout | `x · y` and `· rotated N°` (`N` = `90`, `180`, or `270`) when rotated; updated live during a drag |
 
 ## 3. Plan interaction
 
@@ -108,7 +108,7 @@ Active only when focus is not in an `input`, `select` or `textarea`:
 |---|---|
 | `←` `→` `↑` `↓` | Nudge the selected derived subtree by one snap step (support re-derives immediately) |
 | `Shift` + arrows | Nudge by ten snap steps |
-| `R` | Rotate the selected derived subtree 90° (support re-derives afterwards) |
+| `R` | Rotate the selected derived subtree 90° clockwise, cycling through all four orientations; support re-derives afterwards |
 | `Delete` / `Backspace` | Delete the selected device |
 
 There is no undo/redo. `Ctrl`/`Cmd` combinations are not bound.

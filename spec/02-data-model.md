@@ -73,7 +73,7 @@ Stored per layout (`LayoutEntry.instances[]`):
 |---|---|---|---|
 | `id` | string | `"i" + nextId` | Unique within the layout. Convention `i1`, `i2`, … |
 | `defId` | string | — | Id of the shared `DeviceDef` this instance uses |
-| `rot` | `0` \| `90` | 0 | In-plane rotation, clockwise, about the footprint centre |
+| `rot` | `0` \| `90` \| `180` \| `270` | 0 | In-plane rotation, clockwise, about the footprint centre (all four quarter-turn orientations) |
 | `x`, `y` | number | 0 | Top-left of the **rotated footprint**, integer mm |
 | `ci` | number | index | Colour palette index, taken `mod 10`; visual and per-instance |
 | `rank` | number | instance order | Tie-break order for identical/equal footprints: lower rank is lower in the stack (host); higher rank sits on top. Persisted per instance; defaults to a free non-negative integer assigned in instance order when missing/legacy. |
@@ -145,7 +145,7 @@ These hold after normalisation has run on any input:
 3. **Every instance references an existing definition.** Instances whose `defId` is unknown or
    missing are dropped during normalisation.
 4. **Instance ids are unique within a layout**; definition ids are unique library-wide.
-5. **`rot` ∈ {0, 90}** — anything else is coerced to `0`.
+5. **`rot` ∈ {0, 90, 180, 270}** — anything else is coerced to `0`.
 6. **`w, d, h ≥ 1`**; `depth ≥ 0`; `gap ≥ 0`.
 7. **`cables.length === 2` always** — missing slots are filled with `{side: "none", depth: 0}`.
 8. **`side` ∈ the five valid keywords**, else coerced to `none`.
@@ -201,8 +201,8 @@ merely-odd data — it throws only when the file has neither `layouts` nor a top
 | Function | Definition |
 |---|---|
 | `materializeInstance(inst)` | Active view combining an instance with its definition's `name`, `w`, `d`, `h`, `cables` plus its persisted `rank` |
-| `footprint(dev)` | `rot === 90` → `{x, y, w: dev.d, h: dev.w}`; else `{x, y, w: dev.w, h: dev.d}` |
-| `cableZones(dev)` | Zero to four strip rectangles, one per active cable slot, positioned per §3.1 |
+| `footprint(dev)` | `{x, y, w: dev.d, h: dev.w}` when `rot` is `90` or `270`; else `{x, y, w: dev.w, h: dev.d}` (rotations `0` and `180` share the same footprint extents, as do `90` and `270`) |
+| `cableZones(dev)` | Zero to four strip rectangles, one per active cable slot, with physical sides advanced clockwise by `rot / 90` around `back → right → front → left` (so all four orientations can have different cable zones) per §3.1 in doc 03 |
 | `containedIn(inner, outer)` | `inner` rectangle lies within `outer` per edge with `EPS` tolerance (edge-touching allowed) |
 | `supportSig()` / `getSupport()` | Cache key over every active instance's id, footprint and rank; rebuilds the forest when geometry/rank/order changes |
 | `buildSupport(sig)` | Sorts instances bottom-first (footprint area ↓, width ↓, height ↓, `rank` ↑, id/order), then for each instance picks the smallest enclosing earlier footprint as its direct host; ties use width/height then the closest-below earlier footprint. Stores parent/children id maps |
@@ -214,7 +214,7 @@ merely-odd data — it throws only when the file has neither `layouts` nor a top
 | `stackHeight(dev)` | `dev.h + max over children of (gap + stackHeight(child))`; `dev.h` if childless |
 | `stackRoots()` | Instances with no derived host (`parentOf(d) === null`) |
 | `translateSubtree(dev, dx, dy)` | Adds `(dx, dy)` to the instance and every derived descendant |
-| `rotateSubtree(dev)` | Rigid 90° rotation of the whole derived stack about the root's footprint centre |
+| `rotateSubtreeBy(dev, delta)` / `rotateSubtree(dev)` | Rigid clockwise rotation of the whole derived stack by a multiple of 90° (`rotateSubtree` is the +90° case) about the root's footprint centre; advances every member's `rot` modulo 360° |
 | `centerOnHost(dev, host)` / `centerOnParent(dev)` | Moves the device's subtree so the device is centred on a chosen host / its current derived host |
 | `defUsage(defId)` | Number of instances referencing that definition across all layouts (active state included) |
 

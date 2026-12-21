@@ -260,35 +260,50 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 const $ = id => document.getElementById(id);
 const clone = o => JSON.parse(JSON.stringify(o));
 
+/* rotation values are clockwise quarter-turns; only 0/90/180/270 are valid */
+const ROTATIONS = [0, 90, 180, 270];
+function mod360(v) {
+  const n = Math.round((+v || 0) / 90) * 90;
+  return ((n % 360) + 360) % 360;
+}
+function normRot(v) {
+  const n = +v;
+  return (n === 90 || n === 180 || n === 270) ? n : 0;
+}
+function swapsAxes(rot) { return rot === 90 || rot === 270; }
+function rotationsFrom(rot) {
+  rot = normRot(rot);
+  return [rot, (rot + 90) % 360, (rot + 180) % 360, (rot + 270) % 360];
+}
+
 function overlap(a, b) {
   return (a.x + EPS < b.x + b.w) && (b.x + EPS < a.x + a.w) &&
          (a.y + EPS < b.y + b.h) && (b.y + EPS < a.y + a.h);
 }
 
 function footprint(dev) {
-  return dev.rot === 90
+  return swapsAxes(dev.rot)
     ? { x: dev.x, y: dev.y, w: dev.d, h: dev.w }
     : { x: dev.x, y: dev.y, w: dev.w, h: dev.d };
 }
+
+const SIDE_CYCLE = ['back', 'right', 'front', 'left'];
 
 function cableZones(dev) {
   const f = footprint(dev);
   const out = [];
   if (!dev.cables) return out;
+  const turn = normRot(dev.rot) / 90;
   for (const c of dev.cables) {
     if (!c || c.side === 'none' || !(c.depth > 0)) continue;
+    const idx = SIDE_CYCLE.indexOf(c.side);
+    if (idx < 0) continue;
+    const side = SIDE_CYCLE[(idx + turn) % 4];
     const dep = c.depth;
-    if (dev.rot === 0) {
-      if (c.side === 'back')  out.push({ x: f.x,       y: f.y - dep, w: f.w, h: dep, side: 'back',  depth: dep });
-      if (c.side === 'front') out.push({ x: f.x,       y: f.y + f.h, w: f.w, h: dep, side: 'front', depth: dep });
-      if (c.side === 'left')  out.push({ x: f.x - dep, y: f.y,       w: dep, h: f.h, side: 'left',  depth: dep });
-      if (c.side === 'right') out.push({ x: f.x + f.w, y: f.y,       w: dep, h: f.h, side: 'right', depth: dep });
-    } else {
-      if (c.side === 'back')  out.push({ x: f.x + f.w, y: f.y,       w: dep, h: f.h, side: 'right', depth: dep });
-      if (c.side === 'front') out.push({ x: f.x - dep, y: f.y,       w: dep, h: f.h, side: 'left',  depth: dep });
-      if (c.side === 'left')  out.push({ x: f.x,       y: f.y - dep, w: f.w, h: dep, side: 'back',  depth: dep });
-      if (c.side === 'right') out.push({ x: f.x,       y: f.y + f.h, w: f.w, h: dep, side: 'front', depth: dep });
-    }
+    if (side === 'back')  out.push({ x: f.x,        y: f.y - dep, w: f.w, h: dep, side: 'back',  depth: dep });
+    if (side === 'front') out.push({ x: f.x,        y: f.y + f.h, w: f.w, h: dep, side: 'front', depth: dep });
+    if (side === 'left')  out.push({ x: f.x - dep,  y: f.y,       w: dep, h: f.h, side: 'left',  depth: dep });
+    if (side === 'right') out.push({ x: f.x + f.w,  y: f.y,       w: dep, h: f.h, side: 'right', depth: dep });
   }
   return out;
 }
@@ -439,8 +454,10 @@ function translateSubtree(dev, dx, dy) {
   for (const m of [dev, ...descendants(dev.id)]) { m.x += dx; m.y += dy; }
 }
 
-/* rigid 90° rotation of a whole stack about the root's centre */
-function rotateSubtree(dev) {
+/* rigid clockwise rotation of a whole stack by a multiple of 90° about the root's centre */
+function rotateSubtreeBy(dev, delta) {
+  delta = mod360(delta);
+  if (!delta) return;
   const members = [dev, ...descendants(dev.id)];
   const f0 = footprint(dev);
   const cx = f0.x + f0.w / 2, cy = f0.y + f0.h / 2;
@@ -449,11 +466,19 @@ function rotateSubtree(dev) {
     return { m: m, dx: (f.x + f.w / 2) - cx, dy: (f.y + f.h / 2) - cy };
   });
   for (const it of deltas) {
-    it.m.rot = it.m.rot ? 0 : 90;
+    it.m.rot = mod360(it.m.rot + delta);
+    let ndx, ndy;
+    if (delta === 90) { ndx = -it.dy; ndy = it.dx; }
+    else if (delta === 180) { ndx = -it.dx; ndy = -it.dy; }
+    else { ndx = it.dy; ndy = -it.dx; }
     const f1 = footprint(it.m);
-    it.m.x = Math.round(cx - it.dy - f1.w / 2);
-    it.m.y = Math.round(cy + it.dx - f1.h / 2);
+    it.m.x = Math.round(cx + ndx - f1.w / 2);
+    it.m.y = Math.round(cy + ndy - f1.h / 2);
   }
+}
+
+function rotateSubtree(dev) {
+  rotateSubtreeBy(dev, 90);
 }
 
 function centerOnHost(dev, host) {
@@ -555,7 +580,7 @@ function normLayout(l, catalog) {
       defId: defId,
       x: Math.round(+r.x || 0),
       y: Math.round(+r.y || 0),
-      rot: r.rot === 90 ? 90 : 0,
+      rot: normRot(r.rot),
       ci: ci,
       rank: normRank(r.rank)
     });
@@ -623,7 +648,7 @@ function migrateLegacyLayout(raw, ctx) {
       defId: defId,
       x: Math.round(+old.x || 0),
       y: Math.round(+old.y || 0),
-      rot: old.rot === 90 ? 90 : 0,
+      rot: normRot(old.rot),
       ci: ci,
       rank: rankSeq++
     });
@@ -1116,20 +1141,24 @@ function stackItem(root) {
 }
 
 function xfRect(r, rot, W0, H0) {
-  return rot ? { x: H0 - (r.y + r.h), y: r.x, w: r.h, h: r.w }
-             : { x: r.x, y: r.y, w: r.w, h: r.h };
+  rot = normRot(rot);
+  if (rot === 90) return { x: H0 - (r.y + r.h), y: r.x, w: r.h, h: r.w };
+  if (rot === 180) return { x: W0 - (r.x + r.w), y: H0 - (r.y + r.h), w: r.w, h: r.h };
+  if (rot === 270) return { x: r.y, y: W0 - (r.x + r.w), w: r.h, h: r.w };
+  return { x: r.x, y: r.y, w: r.w, h: r.h };
 }
 
 function itemAt(item, dx, dy, rot) {
-  const fw = rot ? item.H0 : item.W0;
-  const fh = rot ? item.W0 : item.H0;
+  rot = normRot(rot);
+  const fw = swapsAxes(rot) ? item.H0 : item.W0;
+  const fh = swapsAxes(rot) ? item.W0 : item.H0;
   const zones = item.zs.map(z => {
     const r = xfRect(z, rot, item.W0, item.H0);
     return { x: dx + r.x, y: dy + r.y, w: r.w, h: r.h };
   });
   const parts = item.parts.map(p => {
     const r = xfRect(p, rot, item.W0, item.H0);
-    return { dev: p.dev, x: dx + r.x, y: dy + r.y, w: r.w, h: r.h, rot: rot ? (p.rot ? 0 : 90) : p.rot };
+    return { dev: p.dev, x: dx + r.x, y: dy + r.y, w: r.w, h: r.h, rot: mod360(p.rot + rot) };
   });
   return { f: { x: dx, y: dy, w: fw, h: fh }, zones: zones, parts: parts };
 }
@@ -1158,9 +1187,9 @@ function packOrder(items, constrain, strict) {
 
   for (const item of items) {
     const cands = [];
-    for (const rot of [0, 90]) {
-      const fw = rot ? item.H0 : item.W0;
-      const fh = rot ? item.W0 : item.H0;
+    for (const rot of ROTATIONS) {
+      const fw = swapsAxes(rot) ? item.H0 : item.W0;
+      const fh = swapsAxes(rot) ? item.W0 : item.H0;
       const xs = new Set([0]), ys = new Set([0]);
 
       for (const p of placed) {
@@ -1309,10 +1338,10 @@ function autoStack() {
       const newZ = zOf(h) + h.h + gap;
       if (newZ + stackHeight(dev) > H + EPS) continue;
 
-      const rots = [dev.rot, dev.rot === 90 ? 0 : 90];
+      const rots = rotationsFrom(dev.rot);
       for (const rot of rots) {
-        const fw = rot === 90 ? dev.d : dev.w;
-        const fh = rot === 90 ? dev.w : dev.d;
+        const fw = swapsAxes(rot) ? dev.d : dev.w;
+        const fh = swapsAxes(rot) ? dev.w : dev.d;
         if (fw > hf.w + EPS || fh > hf.h + EPS) continue;
         const pos = findChildSpotInHost(dev, h, fw, fh);
         if (pos) { host = h; target = { x: pos.x, y: pos.y, rot: rot }; break; }
@@ -1321,7 +1350,7 @@ function autoStack() {
     }
 
     if (!host) continue;
-    if ((target.rot === 90) !== (dev.rot === 90)) rotateSubtree(dev);
+    rotateSubtreeBy(dev, mod360(target.rot - dev.rot));
     const f = footprint(dev);
     translateSubtree(dev, Math.round(target.x - f.x), Math.round(target.y - f.y));
   }
@@ -1341,7 +1370,7 @@ function scanSpot(dev, excludeIds, step, opts) {
     blocks.push(footprint(d));
     if (!opts.ignoreCables) for (const z of cableZones(d)) blocks.push(z);
   }
-  const rots = opts.rots || [0, 90];
+  const rots = opts.rots || ROTATIONS;
 
   for (let y = 0; y <= D; y += step) {
     for (let x = 0; x <= W; x += step) {
@@ -1720,7 +1749,7 @@ function renderEditor() {
     '<div class="elev" id="elevInfo">' + elevText(dev) + '</div>' +
     noticeHtml +
     '<div class="btns" style="margin-top:10px">' +
-      '<button data-act="rot">↻ Rotate</button>' +
+      '<button data-act="rot" title="Rotate 90° clockwise (cycles through all four orientations)">↻ Rotate</button>' +
       '<button data-act="dup">Duplicate</button>' +
       '<button data-act="del" class="danger">Delete</button>' +
     '</div>' +
@@ -1728,13 +1757,13 @@ function renderEditor() {
       '<button data-act="back" title="Lower tie-break order for identical footprints">Send to back</button>' +
       '<button data-act="front" title="Raise tie-break order for identical footprints">Bring to top</button>' +
     '</div>' +
-    '<div class="hint" id="posInfo">x ' + dev.x + ' · y ' + dev.y + (dev.rot ? ' · rotated 90°' : '') + '</div>';
+    '<div class="hint" id="posInfo">x ' + dev.x + ' · y ' + dev.y + (dev.rot ? ' · rotated ' + normRot(dev.rot) + '°' : '') + '</div>';
 }
 
 function updatePosInfo() {
   const el = $('posInfo');
   const dev = getDev(state.selId);
-  if (el && dev) el.textContent = 'x ' + dev.x + ' · y ' + dev.y + (dev.rot ? ' · rotated 90°' : '');
+  if (el && dev) el.textContent = 'x ' + dev.x + ' · y ' + dev.y + (dev.rot ? ' · rotated ' + normRot(dev.rot) + '°' : '');
   const ev = $('elevInfo');
   if (ev && dev) ev.innerHTML = elevText(dev);
   const sel = $('editor') && $('editor').querySelector('select[data-k="below"]');
@@ -1854,7 +1883,8 @@ function subtreeIds(dev) {
 }
 
 function moveSubtreeTo(dev, spot) {
-  if ((spot.rot === 90) !== (dev.rot === 90)) rotateSubtree(dev);
+  const targetRot = spot.rot === undefined ? normRot(dev.rot) : normRot(spot.rot);
+  rotateSubtreeBy(dev, mod360(targetRot - dev.rot));
   const f = footprint(dev);
   translateSubtree(dev, spot.x - f.x, spot.y - f.y);
 }
@@ -1904,13 +1934,11 @@ function fitSubtreeOnHost(dev, host) {
 function sendSubtreeToFloor(dev) {
   if (!parentOf(dev)) return true;
   const ids = subtreeIds(dev);
-  const otherRot = dev.rot === 90 ? 0 : 90;
-  let spot = scanSpot(dev, ids, 10, { rots: [dev.rot], mustBeFloor: true });
-  if (!spot) spot = scanSpot(dev, ids, 10, { rots: [otherRot], mustBeFloor: true });
-  if (!spot) spot = scanSpot(dev, ids, 5, { rots: [dev.rot], mustBeFloor: true });
-  if (!spot) spot = scanSpot(dev, ids, 5, { rots: [otherRot], mustBeFloor: true });
-  if (!spot) spot = scanSpot(dev, ids, 10, { rots: [dev.rot, otherRot], ignoreCables: true, mustBeFloor: true });
-  if (!spot) spot = scanSpot(dev, ids, 10, { rots: [dev.rot, otherRot], ignoreCables: true, mustBeFloor: true, allowOverlap: true });
+  const rots = rotationsFrom(dev.rot);
+  let spot = scanSpot(dev, ids, 10, { rots: rots, mustBeFloor: true });
+  if (!spot) spot = scanSpot(dev, ids, 5, { rots: rots, mustBeFloor: true });
+  if (!spot) spot = scanSpot(dev, ids, 10, { rots: rots, ignoreCables: true, mustBeFloor: true });
+  if (!spot) spot = scanSpot(dev, ids, 10, { rots: rots, ignoreCables: true, mustBeFloor: true, allowOverlap: true });
   if (spot) moveSubtreeTo(dev, spot);
   return !parentOf(dev);
 }
@@ -1984,12 +2012,11 @@ function unstackAll() {
     elevated.sort((a, b) => childrenOf(a.id).length - childrenOf(b.id).length);
     const dev = elevated[0];
     const ids = subtreeIds(dev);
-    const otherRot = dev.rot === 90 ? 0 : 90;
-    let spot = scanSpot(dev, ids, 10, { rots: [dev.rot], mustBeFloor: true });
-    if (!spot) spot = scanSpot(dev, ids, 10, { rots: [otherRot], mustBeFloor: true });
-    if (!spot) spot = scanSpot(dev, ids, 5, { rots: [dev.rot, otherRot], mustBeFloor: true });
-    if (!spot) spot = scanSpot(dev, ids, 10, { rots: [dev.rot, otherRot], ignoreCables: true, mustBeFloor: true });
-    if (!spot) spot = scanSpot(dev, ids, 10, { rots: [dev.rot, otherRot], ignoreCables: true, mustBeFloor: true, allowOverlap: true });
+    const rots = rotationsFrom(dev.rot);
+    let spot = scanSpot(dev, ids, 10, { rots: rots, mustBeFloor: true });
+    if (!spot) spot = scanSpot(dev, ids, 5, { rots: rots, mustBeFloor: true });
+    if (!spot) spot = scanSpot(dev, ids, 10, { rots: rots, ignoreCables: true, mustBeFloor: true });
+    if (!spot) spot = scanSpot(dev, ids, 10, { rots: rots, ignoreCables: true, mustBeFloor: true, allowOverlap: true });
     if (!spot) break;
     moveSubtreeTo(dev, spot);
   }

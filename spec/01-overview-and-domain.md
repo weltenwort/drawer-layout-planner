@@ -91,7 +91,7 @@ The preset dropdown is a shortcut only. Editing any dimension field switches the
 ## 5. In scope
 
 - A shared catalog of device definitions, each with a bounding box and up to two cable clearance sides, reusable across layouts and multiple instances.
-- Axis-aligned instance placement with 90° rotations.
+- Axis-aligned instance placement with quarter-turn rotations (0°, 90°, 180°, 270°).
 - Per-layout stacking derived from geometry: containment-based support forest with arbitrary depth (device on device on device…), multiple non-overlapping children per host, and a global vertical gap.
 - 3D-aware collision and height validation.
 - Live feedback: red-outlined offenders, a verdict banner, floor-usage percentage, and live drag host/floor affordance.
@@ -101,7 +101,7 @@ The preset dropdown is a shortcut only. Editing any dimension field switches the
 ## 6. Out of scope (see doc 07 for the full list)
 
 - Real 3D bracket geometry, bend radii, cable routing paths, weights, heat.
-- Non-rectangular or tilted devices, rotations other than 0°/90°.
+- Non-rectangular or tilted devices, rotations other than 0°/90°/180°/270°.
 - Multi-user sync, undo/redo, server storage.
 - Any statement about structural strength of the drawer or the brackets.
 
