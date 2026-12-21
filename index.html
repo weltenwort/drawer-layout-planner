@@ -55,6 +55,11 @@ button.mini{padding:2px 7px;font-size:11px;border-radius:6px;line-height:1.5;}
 }
 .row-item:hover{background:#f1f5fa;}
 .row-item.sel{background:#eef3ff;border-color:#c7d8ff;}
+.def-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);}
+.def-row:last-child{border-bottom:none;}
+.def-name{font-size:12.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.def-meta{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;}
+.def-actions{display:flex;gap:4px;}
 .dot{width:11px;height:11px;border-radius:3px;}
 .nm{font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .dm{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;}
@@ -150,7 +155,13 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0;}
     </section>
 
     <section class="card">
-      <h2>Devices <button class="mini primary" id="addBtn">+ Add</button></h2>
+      <h2>Device library</h2>
+      <div id="catalog"></div>
+      <p class="hint">Shared definitions — one definition can have several instances here or in other layouts.</p>
+    </section>
+
+    <section class="card">
+      <h2>Devices in this layout <button class="mini primary" id="addBtn">+ Add</button></h2>
       <div id="list"></div>
     </section>
 
@@ -195,18 +206,21 @@ const svg = document.getElementById('plan');
 const PALETTE = ['#3b82f6','#f97316','#10b981','#8b5cf6','#ec4899','#eab308','#06b6d4','#64748b','#ef4444','#84cc16'];
 const PRESETS = [[300,390],[300,600],[300,800],[400,390],[400,800],[500,390],[500,600],[500,800]];
 const EPS = 0.02;
-const STORE_KEY = 'drawer-planner-v3';
-const LEGACY_KEYS = ['drawer-planner-v2', 'drawer-planner-v1'];
+const STORE_KEY = 'drawer-planner-v4';
+const LEGACY_KEYS = ['drawer-planner-v3', 'drawer-planner-v2', 'drawer-planner-v1'];
 const SIDES = ['none','back','front','left','right'];
 
 const state = {
   drawer: { w: 600, d: 300, h: 69, gap: 10, constrainInside: true },
-  devices: [],
-  selId: null,
-  nextId: 1,
+  catalog: {},          // shared device definitions, keyed by definition id ("d1", "d2", ...)
+  devices: [],          // active layout instances, composed with their definition's physical fields
+  stacks: {},           // active layout: child instance id -> host instance id
+  selId: null,          // selected instance id
+  nextId: 1,            // next instance id suffix (per layout)
+  nextDefId: 1,         // next device-definition id suffix (library-wide)
   snap: 5,
   currentLayout: 'Sample devices',
-  layouts: {}
+  layouts: {}           // LayoutEntry: { drawer, instances, stacks, nextId, snap, updated }
 };
 
 /* ============================== helpers ============================== */
@@ -249,8 +263,13 @@ function cableZones(dev) {
 
 function getDev(id) { return state.devices.find(d => d.id === id) || null; }
 
-/* ---------------------- stacking helpers ---------------------- */
-function childrenOf(id) { return state.devices.filter(d => d.below === id); }
+/* ---------------------- stacking helpers (layout-level links) ---------------------- */
+function parentOf(dev) {
+  const p = dev && state.stacks ? state.stacks[dev.id] : null;
+  return p ? getDev(p) : null;
+}
+
+function childrenOf(id) { return state.devices.filter(d => state.stacks[d.id] === id); }
 
 /* every device stacked (directly or indirectly) on top of `id` */
 function descendants(id) {
@@ -258,7 +277,7 @@ function descendants(id) {
   while (stack.length) {
     const cur = stack.pop();
     for (const d of state.devices) {
-      if (d.below === cur && !seen.has(d.id)) { seen.add(d.id); out.push(d); stack.push(d.id); }
+      if (state.stacks[d.id] === cur && !seen.has(d.id)) { seen.add(d.id); out.push(d); stack.push(d.id); }
     }
   }
   return out;
@@ -266,17 +285,17 @@ function descendants(id) {
 
 /* underside height of a device above the drawer floor */
 function zOf(dev) {
-  let z = 0, p = dev.below ? getDev(dev.below) : null, guard = 0;
+  let z = 0, p = parentOf(dev), guard = 0;
   while (p && guard++ < 200) {
     z += p.h + state.drawer.gap;
-    p = p.below ? getDev(p.below) : null;
+    p = parentOf(p);
   }
   return z;
 }
 
 function levelOf(dev) {
-  let lvl = 0, p = dev.below ? getDev(dev.below) : null, guard = 0;
-  while (p && guard++ < 200) { lvl++; p = p.below ? getDev(p.below) : null; }
+  let lvl = 0, p = parentOf(dev), guard = 0;
+  while (p && guard++ < 200) { lvl++; p = parentOf(p); }
   return lvl;
 }
 
@@ -310,7 +329,7 @@ function rotateSubtree(dev) {
 }
 
 function centerOnParent(dev) {
-  const p = dev.below ? getDev(dev.below) : null;
+  const p = parentOf(dev);
   if (!p) return;
   const pf = footprint(p), df = footprint(dev);
   translateSubtree(dev, Math.round(pf.x + (pf.w - df.w) / 2) - dev.x,
@@ -320,75 +339,251 @@ function centerOnParent(dev) {
 /* ============================== persistence ============================== */
 let saveTimer = null, savePending = false;
 
-function maxIdFrom(devices) {
+function maxIdFrom(items, prefix) {
   let m = 0;
-  for (const d of (devices || [])) {
-    const n = parseInt(String(d.id).replace(/^d/, ''), 10);
+  for (const it of (items || [])) {
+    const s = typeof it === 'string' ? it : String(it && it.id);
+    if (prefix && s.indexOf(prefix) !== 0) continue;
+    const tail = prefix ? s.slice(prefix.length) : s.replace(/^\D+/, '');
+    const n = parseInt(tail, 10);
     if (isFinite(n) && n > m) m = n;
   }
   return m + 1;
 }
 
-function normLayout(l) {
-  l = (l && typeof l === 'object') ? l : {};
-  const drawer = Object.assign({ w: 600, d: 300, h: 69, gap: 10, constrainInside: true }, l.drawer || {});
+function normDrawer(raw) {
+  const drawer = Object.assign({ w: 600, d: 300, h: 69, gap: 10, constrainInside: true }, raw || {});
   drawer.w = Math.max(50, +drawer.w || 600);
   drawer.d = Math.max(50, +drawer.d || 300);
   drawer.h = Math.max(10, +drawer.h || 69);
   drawer.gap = Math.max(0, +drawer.gap || 0);
   drawer.constrainInside = drawer.constrainInside !== false;
+  return drawer;
+}
 
-  const devices = Array.isArray(l.devices) ? l.devices.map(d => {
-    const o = Object.assign({
-      id: 'd1', name: 'Device', w: 120, d: 80, h: 30, rot: 0, x: 0, y: 0, ci: 0, below: null,
-      cables: [{ side: 'none', depth: 0 }, { side: 'none', depth: 0 }]
-    }, d);
-    o.cables = Array.isArray(o.cables)
-      ? o.cables.slice(0, 2).map(c => ({
-          side: (c && SIDES.indexOf(c.side) >= 0) ? c.side : 'none',
-          depth: Math.max(0, +((c && c.depth)) || 0)
-        }))
-      : [];
-    while (o.cables.length < 2) o.cables.push({ side: 'none', depth: 0 });
-    o.rot = o.rot === 90 ? 90 : 0;
-    o.w = Math.max(1, +o.w || 1);
-    o.d = Math.max(1, +o.d || 1);
-    o.h = Math.max(1, +o.h || 1);
-    o.x = Math.round(+o.x || 0);
-    o.y = Math.round(+o.y || 0);
-    o.ci = (((+o.ci || 0) % PALETTE.length) + PALETTE.length) % PALETTE.length;
-    o.id = String(o.id || 'd1');
-    o.name = String(o.name || 'Device');
-    o.below = o.below ? String(o.below) : null;
-    return o;
-  }) : [];
+function normSnap(v) {
+  if (v === undefined || v === null || v === '') return 5;
+  const n = +v;
+  return isFinite(n) ? Math.max(0, n) : 5;
+}
 
-  /* --- sanitise the stack graph: drop dangling / cyclic links --- */
-  const ids = new Set(devices.map(d => d.id));
-  devices.forEach(d => { if (d.below && (d.below === d.id || !ids.has(d.below))) d.below = null; });
-  devices.forEach(d => {
-    let cur = d, guard = 0;
-    while (cur.below && guard++ < 300) {
-      if (cur.below === d.id) { cur.below = null; break; }
-      const nxt = devices.find(x => x.id === cur.below);
-      if (!nxt) { cur.below = null; break; }
-      cur = nxt;
+function normCables(raw) {
+  const out = Array.isArray(raw) ? raw.slice(0, 2).map(c => ({
+    side: (c && SIDES.indexOf(c.side) >= 0) ? c.side : 'none',
+    depth: Math.max(0, +((c && c.depth)) || 0)
+  })) : [];
+  while (out.length < 2) out.push({ side: 'none', depth: 0 });
+  return out;
+}
+
+function normDef(raw, fallbackId) {
+  const o = Object.assign({
+    id: fallbackId || 'd1', name: 'Device', w: 120, d: 80, h: 30,
+    cables: [{ side: 'none', depth: 0 }, { side: 'none', depth: 0 }]
+  }, raw || {});
+  return {
+    id: String(o.id || fallbackId || 'd1'),
+    name: String(o.name || 'Device'),
+    w: Math.max(1, +o.w || 1),
+    d: Math.max(1, +o.d || 1),
+    h: Math.max(1, +o.h || 1),
+    cables: normCables(o.cables)
+  };
+}
+
+/* drop dangling / self / cyclic stack links from a layout-level child->host map */
+function sanitizeStacks(raw, instances) {
+  const ids = new Set((instances || []).map(i => i.id));
+  const out = {};
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const k of Object.keys(raw)) {
+      const v = raw[k];
+      if (!v) continue;
+      const child = String(k), host = String(v);
+      if (child === host || !ids.has(child) || !ids.has(host)) continue;
+      out[child] = host;
     }
-  });
+  }
+  for (const start of Object.keys(out)) {
+    let cur = start, guard = 0;
+    const path = [], seen = new Set();
+    while (cur && out[cur] && guard++ < 300 && !seen.has(cur)) {
+      path.push(cur); seen.add(cur); cur = out[cur];
+    }
+    if (cur && seen.has(cur) && out[cur] !== undefined) {
+      delete out[path[path.length - 1]];
+    }
+  }
+  return out;
+}
+
+/* normalize a v4 layout entry: { drawer, instances, stacks, nextId, snap, updated } */
+function normLayout(l, catalog) {
+  l = (l && typeof l === 'object') ? l : {};
+  catalog = catalog || state.catalog || {};
+  const drawer = normDrawer(l.drawer);
+  const rawInstances = Array.isArray(l.instances) ? l.instances : [];
+  const instances = [], seen = new Set();
+  let next = Math.max(1, +l.nextId || 1);
+
+  for (const r of rawInstances) {
+    if (!r || typeof r !== 'object') continue;
+    const defId = String(r.defId || '');
+    if (!defId || !catalog[defId]) continue;       // dangling definition reference
+    let id = String(r.id || '');
+    if (!id || seen.has(id)) {
+      do { id = 'i' + next++; } while (seen.has(id));
+    }
+    seen.add(id);
+    const ciRaw = (r.ci === undefined || r.ci === null) ? 0 : +r.ci;
+    const ci = ((((isFinite(ciRaw) ? Math.round(ciRaw) : 0) % PALETTE.length) + PALETTE.length) % PALETTE.length);
+    instances.push({
+      id: id,
+      defId: defId,
+      x: Math.round(+r.x || 0),
+      y: Math.round(+r.y || 0),
+      rot: r.rot === 90 ? 90 : 0,
+      ci: ci
+    });
+  }
 
   return {
     drawer: drawer,
-    devices: devices,
-    nextId: Math.max(1, +l.nextId || 1, maxIdFrom(devices)),
-    snap: Math.max(0, +l.snap || 5),
+    instances: instances,
+    stacks: sanitizeStacks(l.stacks, instances),
+    nextId: Math.max(next, maxIdFrom(instances, 'i')),
+    snap: normSnap(l.snap),
     updated: +l.updated || Date.now()
+  };
+}
+
+/* migrate a v1-v3 layout (devices[] with embedded physical fields and below) into a v4 layout */
+function migrateLegacyLayout(raw, ctx) {
+  raw = (raw && typeof raw === 'object') ? raw : {};
+  const rawDevs = Array.isArray(raw.devices) ? raw.devices : [];
+  const oldToInst = {};
+  const instances = [];
+  let seq = 1;
+
+  for (const old of rawDevs) {
+    if (!old || typeof old !== 'object') continue;
+    const oldId = String(old.id || 'd' + seq);
+    let instId = 'i' + seq++;
+    while (instances.some(i => i.id === instId)) instId = 'i' + seq++;
+    oldToInst[oldId] = instId;
+
+    const normalized = normDef(Object.assign({}, old, { id: oldId }), oldId);
+    const sig = JSON.stringify([normalized.name, normalized.w, normalized.d, normalized.h, normalized.cables]);
+    let defId = null;
+    for (const e of ctx.legacyIndex) {
+      if (e.oldId === oldId && e.sig === sig) { defId = e.defId; break; }
+    }
+    if (!defId) {
+      if (oldId && !ctx.catalog[oldId]) {
+        defId = oldId;
+      } else {
+        let n = ctx.nextDefId || 1;
+        while (ctx.catalog['d' + n]) n++;
+        defId = 'd' + n;
+        ctx.nextDefId = n + 1;
+      }
+      ctx.catalog[defId] = Object.assign({}, normalized, { id: defId });
+      ctx.legacyIndex.push({ oldId: oldId, sig: sig, defId: defId });
+    }
+
+    const ciRaw = (old.ci === undefined || old.ci === null) ? 0 : +old.ci;
+    const ci = ((((isFinite(ciRaw) ? Math.round(ciRaw) : 0) % PALETTE.length) + PALETTE.length) % PALETTE.length);
+    instances.push({
+      id: instId,
+      defId: defId,
+      x: Math.round(+old.x || 0),
+      y: Math.round(+old.y || 0),
+      rot: old.rot === 90 ? 90 : 0,
+      ci: ci
+    });
+  }
+
+  const stacks = {};
+  for (const old of rawDevs) {
+    if (!old || !old.below) continue;
+    const oldId = String(old.id || '');
+    const child = oldToInst[oldId];
+    const host = oldToInst[String(old.below)];
+    if (child && host && child !== host) stacks[child] = host;
+  }
+
+  return {
+    drawer: normDrawer(raw.drawer),
+    instances: instances,
+    stacks: sanitizeStacks(stacks, instances),
+    nextId: Math.max(seq, maxIdFrom(instances, 'i')),
+    snap: normSnap(raw.snap),
+    updated: +raw.updated || Date.now()
+  };
+}
+
+/* normalize a whole library in either v4 shape or legacy (v1-v3) shape */
+function normalizeLibrary(data) {
+  const rawLayouts = (data && data.layouts && typeof data.layouts === 'object' && !Array.isArray(data.layouts))
+    ? data.layouts : {};
+  if (!Object.keys(rawLayouts).length) throw new Error('No layouts found.');
+
+  const catalog = {};
+  const rawCat = (data && data.devices && typeof data.devices === 'object' && !Array.isArray(data.devices))
+    ? data.devices : {};
+  for (const key of Object.keys(rawCat)) {
+    const rawDef = (rawCat[key] && typeof rawCat[key] === 'object') ? rawCat[key] : {};
+    const defId = String(rawDef.id || key || 'd1');
+    catalog[defId] = normDef(Object.assign({}, rawDef, { id: defId }), defId);
+  }
+
+  const storedNextDefId = Math.max(1, +((data && data.nextDefId) || 0) || 1);
+  const ctx = {
+    catalog: catalog,
+    legacyIndex: [],
+    nextDefId: Math.max(storedNextDefId, maxIdFrom(Object.keys(catalog), 'd'))
+  };
+
+  const layouts = {};
+  for (const name of Object.keys(rawLayouts)) {
+    const raw = rawLayouts[name];
+    if (raw && Array.isArray(raw.devices)) layouts[name] = migrateLegacyLayout(raw, ctx);
+    else layouts[name] = normLayout(raw, catalog);
+  }
+
+  return {
+    devices: catalog,
+    nextDefId: Math.max(ctx.nextDefId || 1, storedNextDefId, maxIdFrom(Object.keys(catalog), 'd')),
+    layouts: layouts
+  };
+}
+
+/* compose an active instance from a layout placement + its shared definition */
+function materializeInstance(inst, catalog) {
+  const def = (catalog || state.catalog)[inst.defId];
+  if (!def) return null;
+  return {
+    id: inst.id,
+    defId: inst.defId,
+    name: def.name,
+    w: def.w,
+    d: def.d,
+    h: def.h,
+    cables: def.cables.map(c => ({ side: c.side, depth: c.depth })),
+    x: inst.x,
+    y: inst.y,
+    rot: inst.rot,
+    ci: inst.ci
   };
 }
 
 function snapshot() {
   return {
     drawer: clone(state.drawer),
-    devices: clone(state.devices),
+    instances: state.devices.map(d => ({
+      id: d.id, defId: d.defId, x: d.x, y: d.y, rot: d.rot, ci: d.ci
+    })),
+    stacks: clone(state.stacks),
     nextId: state.nextId,
     snap: state.snap,
     updated: Date.now()
@@ -399,7 +594,8 @@ function writeStore() {
   state.layouts[state.currentLayout] = snapshot();
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify({
-      v: 3, app: 'drawer-planner', currentLayout: state.currentLayout, layouts: state.layouts
+      v: 4, app: 'drawer-planner', currentLayout: state.currentLayout,
+      devices: state.catalog, nextDefId: state.nextDefId, layouts: state.layouts
     }));
     flashSaved();
     return true;
@@ -432,17 +628,22 @@ function flashSaved() {
     ' · ' + n + ' layout' + (n === 1 ? '' : 's') + ' in this browser.';
 }
 
+function loadNormalizedLibrary(lib, currentName) {
+  state.catalog = lib.devices;
+  state.nextDefId = lib.nextDefId;
+  state.layouts = lib.layouts;
+  state.currentLayout = state.layouts[currentName] ? currentName : Object.keys(state.layouts)[0];
+  adoptLayout(state.layouts[state.currentLayout]);
+}
+
 function loadStore() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
       const data = JSON.parse(raw);
       if (data && data.layouts && Object.keys(data.layouts).length) {
-        const lib = {};
-        for (const k of Object.keys(data.layouts)) lib[k] = normLayout(data.layouts[k]);
-        state.layouts = lib;
-        state.currentLayout = lib[data.currentLayout] ? data.currentLayout : Object.keys(lib)[0];
-        adoptLayout(lib[state.currentLayout]);
+        const lib = normalizeLibrary(data);
+        loadNormalizedLibrary(lib, data.currentLayout);
         return true;
       }
     }
@@ -453,28 +654,26 @@ function loadStore() {
       const raw = localStorage.getItem(key);
       if (!raw) continue;
       const data = JSON.parse(raw);
-      if (data && data.layouts) {
-        const lib = {};
-        for (const k of Object.keys(data.layouts)) lib[k] = normLayout(data.layouts[k]);
-        state.layouts = lib;
-        state.currentLayout = lib[data.currentLayout] ? data.currentLayout : Object.keys(lib)[0];
-        adoptLayout(lib[state.currentLayout]);
+      if (data && data.layouts && typeof data.layouts === 'object' && !Array.isArray(data.layouts)) {
+        const lib = normalizeLibrary(data);
+        loadNormalizedLibrary(lib, data.currentLayout);
         return true;
       }
-      const l = normLayout(data);
-      state.layouts = { 'My layout': l };
-      state.currentLayout = 'My layout';
-      adoptLayout(l);
-      return true;
+      if (data && data.drawer && Array.isArray(data.devices)) {
+        const lib = normalizeLibrary({ layouts: { 'My layout': data } });
+        loadNormalizedLibrary(lib, 'My layout');
+        return true;
+      }
     } catch (err) { /* keep trying */ }
   }
   return false;
 }
 
 function adoptLayout(l) {
-  const n = normLayout(l);
+  const n = normLayout(l, state.catalog);
   state.drawer = n.drawer;
-  state.devices = n.devices;
+  state.stacks = n.stacks;
+  state.devices = n.instances.map(inst => materializeInstance(inst, state.catalog)).filter(Boolean);
   state.nextId = n.nextId;
   state.snap = n.snap;
   state.selId = state.devices.length ? state.devices[0].id : null;
@@ -486,6 +685,57 @@ function uniqueName(base) {
   let i = 2;
   while (state.layouts[base + ' ' + i]) i++;
   return base + ' ' + i;
+}
+
+/* ============================== device definitions ============================== */
+function allocDefId() {
+  let id;
+  do { id = 'd' + (state.nextDefId++); } while (state.catalog[id]);
+  return id;
+}
+
+function newDefinition(raw) {
+  const id = allocDefId();
+  const def = normDef(Object.assign({}, raw || {}, { id }), id);
+  state.catalog[id] = def;
+  return def;
+}
+
+function allocInstanceId() {
+  let id;
+  do { id = 'i' + (state.nextId++); } while (getDev(id));
+  return id;
+}
+
+/* copy updated definition fields into every active instance of that definition */
+function syncDefToActive(defId) {
+  const def = state.catalog[defId];
+  if (!def) return;
+  for (const d of state.devices) {
+    if (d.defId !== defId) continue;
+    d.name = def.name;
+    d.w = def.w;
+    d.d = def.d;
+    d.h = def.h;
+    d.cables = def.cables.map(c => ({ side: c.side, depth: c.depth }));
+  }
+}
+
+/* how many instances across the whole library use this definition */
+function defUsage(defId) {
+  let total = 0;
+  for (const name of Object.keys(state.layouts)) {
+    if (name === state.currentLayout) continue;
+    const l = state.layouts[name];
+    if (!l || !Array.isArray(l.instances)) continue;
+    for (const inst of l.instances) if (inst.defId === defId) total++;
+  }
+  for (const d of state.devices) if (d.defId === defId) total++;
+  return total;
+}
+
+function defSig(def) {
+  return JSON.stringify([def.name, def.w, def.d, def.h, def.cables]);
 }
 
 /* ============================== layout management ============================== */
@@ -513,7 +763,7 @@ function createLayout(kind) {
   const base = kind === 'blank' ? 'New layout' : state.currentLayout + ' copy';
   const name = uniqueName(base);
   const l = kind === 'blank'
-    ? normLayout({ drawer: clone(state.drawer), devices: [], snap: state.snap })
+    ? normLayout({ drawer: clone(state.drawer), instances: [], stacks: {}, snap: state.snap }, state.catalog)
     : snapshot();
 
   state.layouts[name] = l;
@@ -560,8 +810,10 @@ function deleteLayout() {
 function exportJSON() {
   flushSave();
   const payload = {
-    app: 'drawer-planner', v: 3, exported: new Date().toISOString(),
-    currentLayout: state.currentLayout, layouts: state.layouts
+    app: 'drawer-planner', v: 4, exported: new Date().toISOString(),
+    currentLayout: state.currentLayout,
+    devices: state.catalog, nextDefId: state.nextDefId,
+    layouts: state.layouts
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -572,12 +824,14 @@ function exportJSON() {
 }
 
 function normalizeImport(data, filename) {
-  if (data && data.layouts && typeof data.layouts === 'object') {
-    return { layouts: data.layouts, current: data.currentLayout || null };
+  if (data && data.layouts && typeof data.layouts === 'object' && !Array.isArray(data.layouts)) {
+    const lib = normalizeLibrary(data);
+    return { devices: lib.devices, nextDefId: lib.nextDefId, layouts: lib.layouts, current: data.currentLayout || null };
   }
   if (data && data.drawer && Array.isArray(data.devices)) {
     const nm = String(filename || 'Imported layout').replace(/\.json$/i, '').trim() || 'Imported layout';
-    return { layouts: { [nm]: data }, current: nm };
+    const lib = normalizeLibrary({ layouts: { [nm]: data } });
+    return { devices: lib.devices, nextDefId: lib.nextDefId, layouts: lib.layouts, current: nm };
   }
   throw new Error('Unrecognised file — expected a drawer-planner export.');
 }
@@ -604,15 +858,40 @@ function importJSON(e) {
       }
 
       flushSave();
+
+      /* merge imported device definitions, remapping colliding ids unless identical */
+      const idMap = {};
+      for (const oldId of Object.keys(inc.devices)) {
+        const def = inc.devices[oldId];
+        if (!state.catalog[oldId]) {
+          state.catalog[oldId] = Object.assign({}, clone(def), { id: oldId });
+          idMap[oldId] = oldId;
+        } else if (defSig(state.catalog[oldId]) === defSig(def)) {
+          idMap[oldId] = oldId;
+        } else {
+          const nid = allocDefId();
+          state.catalog[nid] = Object.assign({}, clone(def), { id: nid });
+          idMap[oldId] = nid;
+        }
+      }
+      state.nextDefId = Math.max(state.nextDefId || 1, inc.nextDefId || 1, maxIdFrom(Object.keys(state.catalog), 'd'));
+
       let last = null, renamed = 0;
+      const nameMap = {};
       for (const n of names) {
         let target = n;
         if (state.layouts[target] && !overwrite) { target = uniqueName(n); renamed++; }
-        state.layouts[target] = normLayout(inc.layouts[n]);
+        nameMap[n] = target;
+        const layoutCopy = clone(inc.layouts[n]);
+        for (const inst of layoutCopy.instances) {
+          if (idMap[inst.defId]) inst.defId = idMap[inst.defId];
+        }
+        state.layouts[target] = normLayout(layoutCopy, state.catalog);
         last = target;
       }
 
-      const wanted = inc.current && state.layouts[inc.current] ? inc.current : last;
+      const wantedName = inc.current ? (nameMap[inc.current] || inc.current) : last;
+      const wanted = state.layouts[wantedName] ? wantedName : last;
       state.currentLayout = wanted;
       adoptLayout(state.layouts[wanted]);
 
@@ -671,7 +950,7 @@ function analyze() {
 
   /* --- support / containment --- */
   for (const g of info) {
-    const p = g.d.below ? getDev(g.d.below) : null;
+    const p = parentOf(g.d);
     if (!p) continue;
     const pf = footprint(p), f = g.f;
     if (f.x < pf.x - EPS || f.y < pf.y - EPS ||
@@ -826,7 +1105,7 @@ function applyPack(res) {
 }
 
 function stackRoots() {
-  return state.devices.filter(d => !d.below || !getDev(d.below));
+  return state.devices.filter(d => !state.stacks[d.id] || !getDev(state.stacks[d.id]));
 }
 
 function autoArrangeSilent() {
@@ -867,7 +1146,7 @@ function autoStack() {
   const hasChild = new Set();
 
   for (const dev of order) {
-    if (dev.below) continue;                           // already hosted
+    if (state.stacks[dev.id]) continue;                // already hosted
     const devArea = dev.w * dev.d;
 
     let host = null, hostRot = 0;
@@ -891,7 +1170,7 @@ function autoStack() {
     if (!host) continue;
 
     if ((hostRot === 90) !== (dev.rot === 90)) rotateSubtree(dev);
-    dev.below = host.id;
+    state.stacks[dev.id] = host.id;
     centerOnParent(dev);
     hasChild.add(host.id);
   }
@@ -1062,7 +1341,7 @@ function renderList() {
     const row = document.createElement('div');
     row.className = 'row-item' + (dev.id === state.selId ? ' sel' : '');
     row.dataset.id = dev.id;
-    const up = dev.below ? '↑ ' : '';
+    const up = state.stacks[dev.id] ? '↑ ' : '';
     row.innerHTML =
       '<span class="dot" style="background:' + PALETTE[dev.ci % PALETTE.length] + '"></span>' +
       '<span class="nm">' + esc(dev.name) + '</span>' +
@@ -1078,8 +1357,31 @@ function syncList() {
     const row = list.querySelector('.row-item[data-id="' + dev.id + '"]');
     if (!row) continue;
     row.querySelector('.nm').textContent = dev.name;
-    row.querySelector('.dm').textContent = (dev.below ? '↑ ' : '') + dev.w + '×' + dev.d + '×' + dev.h;
+    row.querySelector('.dm').textContent = (state.stacks[dev.id] ? '↑ ' : '') + dev.w + '×' + dev.d + '×' + dev.h;
   }
+}
+
+function renderCatalog() {
+  const el = $('catalog');
+  if (!el) return;
+  const ids = Object.keys(state.catalog).sort((a, b) =>
+    state.catalog[a].name.localeCompare(state.catalog[b].name) || a.localeCompare(b));
+  if (!ids.length) {
+    el.innerHTML = '<p class="hint" style="margin:0">No device definitions yet — click <b>+ Add</b> in the layout devices list.</p>';
+    return;
+  }
+  el.innerHTML = ids.map(id => {
+    const d = state.catalog[id];
+    const n = defUsage(id);
+    return '<div class="def-row" data-def="' + esc(id) + '">' +
+      '<div><div class="def-name">' + esc(d.name) + '</div>' +
+      '<div class="def-meta">' + d.w + '×' + d.d + '×' + d.h + ' · ' +
+        (n ? n + ' instance' + (n > 1 ? 's' : '') : 'unused') + '</div></div>' +
+      '<div class="def-actions">' +
+        '<button class="mini primary" data-act="place" data-def="' + esc(id) + '" title="Place another instance in this layout">+ Place</button>' +
+        '<button class="mini danger" data-act="deldef" data-def="' + esc(id) + '" title="Delete this definition from all layouts">×</button>' +
+      '</div></div>';
+  }).join('');
 }
 
 function elevText(dev) {
@@ -1104,8 +1406,13 @@ function renderEditor() {
     .sort((a, b) => a.name.localeCompare(b.name));
 
   const parentOpts = '<option value="">— drawer floor —</option>' +
-    cands.map(d => '<option value="' + esc(d.id) + '"' + (dev.below === d.id ? ' selected' : '') + '>' +
+    cands.map(d => '<option value="' + esc(d.id) + '"' + (state.stacks[dev.id] === d.id ? ' selected' : '') + '>' +
       esc(d.name) + ' (' + d.w + '×' + d.d + ') — height ' + d.h + '</option>').join('');
+
+  const usage = defUsage(dev.defId);
+  const sharedNote = '<p class="hint" style="margin:0 0 8px">Shared definition — ' +
+    'edits to name, size and cables apply to <b>' + usage + '</b> instance' + (usage === 1 ? '' : 's') +
+    ' across all layouts.</p>';
 
   let cablesHtml = '';
   for (let i = 0; i < 2; i++) {
@@ -1124,6 +1431,7 @@ function renderEditor() {
   }
 
   el.innerHTML =
+    sharedNote +
     '<div class="field"><label>Name</label><input type="text" data-k="name" value="' + esc(dev.name) + '"></div>' +
     '<div class="grid3">' +
       '<div class="field"><label>Width</label><input type="number" min="1" step="1" data-k="w" value="' + dev.w + '"></div>' +
@@ -1160,7 +1468,7 @@ function renderBanner() {
   }
   const A = analyze();
   if (!A.errors.length) {
-    const stacked = state.devices.filter(d => d.below).length;
+    const stacked = state.devices.filter(d => state.stacks[d.id]).length;
     const w = A.warns.length;
     b.innerHTML = '<div class="verdict ok">✓ All ' + n + ' device' + (n > 1 ? 's' : '') + ' fit in ' +
       state.drawer.w + ' × ' + state.drawer.d + ' × ' + state.drawer.h + ' mm' +
@@ -1184,7 +1492,7 @@ function updateStats() {
     const f = footprint(d);
     devArea += d.w * d.d;
     maxTop = Math.max(maxTop, zOf(d) + d.h);
-    if (d.below) stacked++;
+    if (state.stacks[d.id]) stacked++;
     rects.push(f);
     for (const z of cableZones(d)) { cableArea += z.w * z.h; rects.push(z); }
   }
@@ -1220,6 +1528,7 @@ function updateStats() {
 }
 
 function refreshAll() {
+  renderCatalog();
   renderList();
   renderEditor();
   drawCanvas();
@@ -1237,14 +1546,18 @@ function select(id) {
 
 function addDevice(def) {
   const n = state.devices.length;
-  const dev = Object.assign({
-    id: 'd' + (state.nextId++),
+  const raw = Object.assign({
     name: 'Device ' + (n + 1),
     w: 120, d: 80, h: 30,
-    rot: 0, x: 0, y: 0, below: null,
-    ci: n % PALETTE.length,
     cables: [{ side: 'back', depth: 30 }, { side: 'none', depth: 0 }]
   }, def || {});
+  const definition = newDefinition(raw);
+  const dev = materializeInstance({
+    id: allocInstanceId(),
+    defId: definition.id,
+    x: 0, y: 0, rot: 0,
+    ci: n % PALETTE.length
+  }, state.catalog);
 
   state.devices.push(dev);
   const spot = findFreeSpot(dev);
@@ -1255,34 +1568,104 @@ function addDevice(def) {
   return dev;
 }
 
+/* place another instance of an existing shared definition in the current layout */
+function placeInstance(defId) {
+  if (!state.catalog[defId]) return null;
+  const n = state.devices.length;
+  const dev = materializeInstance({
+    id: allocInstanceId(),
+    defId: defId,
+    x: 0, y: 0, rot: 0,
+    ci: n % PALETTE.length
+  }, state.catalog);
+  state.devices.push(dev);
+  const spot = findFreeSpot(dev);
+  dev.x = spot.x; dev.y = spot.y; dev.rot = spot.rot || 0;
+  state.selId = dev.id;
+  refreshAll();
+  return dev;
+}
+
 function deleteDevice(dev) {
   const i = state.devices.indexOf(dev);
   if (i < 0) return;
-  /* children lose their support → re-parent to whatever was under the deleted device */
-  for (const k of state.devices) if (k.below === dev.id) k.below = dev.below || null;
+  /* children lose their support → re-parent to whatever was under the deleted instance */
+  const parent = state.stacks[dev.id] || null;
+  for (const k of state.devices) {
+    if (state.stacks[k.id] === dev.id) {
+      if (parent) state.stacks[k.id] = parent; else delete state.stacks[k.id];
+    }
+  }
+  delete state.stacks[dev.id];
   state.devices.splice(i, 1);
   if (state.selId === dev.id) state.selId = state.devices.length ? state.devices[Math.max(0, i - 1)].id : null;
   refreshAll();
 }
 
 function duplicateDevice(dev) {
-  const copy = {
-    id: 'd' + (state.nextId++),
-    name: dev.name + ' copy',
-    w: dev.w, d: dev.d, h: dev.h,
-    rot: dev.rot, x: dev.x + 20, y: dev.y + 20, below: null,
-    ci: state.devices.length % PALETTE.length,
-    cables: dev.cables.map(c => ({ side: c.side, depth: c.depth }))
-  };
+  const copy = materializeInstance({
+    id: allocInstanceId(),
+    defId: dev.defId,
+    x: dev.x + 20, y: dev.y + 20, rot: dev.rot,
+    ci: state.devices.length % PALETTE.length
+  }, state.catalog);
   state.devices.push(copy);
   const spot = findFreeSpot(copy);
-  copy.x = spot.x; copy.y = spot.y;
+  copy.x = spot.x; copy.y = spot.y; copy.rot = spot.rot || 0;
   state.selId = copy.id;
   refreshAll();
 }
 
 function unstackAll() {
-  for (const d of state.devices) d.below = null;
+  state.stacks = {};
+  refreshAll();
+}
+
+/* remove all instances of a definition from one layout entry (active or stored) */
+function removeDefinitionFromLayout(layout, defId) {
+  if (!layout || !Array.isArray(layout.instances)) return false;
+  const removed = {};
+  for (const inst of layout.instances) if (inst.defId === defId) removed[inst.id] = true;
+  if (!Object.keys(removed).length) return false;
+  if (!layout.stacks || typeof layout.stacks !== 'object') layout.stacks = {};
+
+  for (const inst of layout.instances) {
+    if (removed[inst.id]) continue;
+    const host = layout.stacks[inst.id];
+    if (!host || !removed[host]) continue;
+    let p = host, guard = 0;
+    while (p && removed[p] && guard++ < 300) p = layout.stacks[p];
+    if (p) layout.stacks[inst.id] = p; else delete layout.stacks[inst.id];
+  }
+  for (const id of Object.keys(removed)) delete layout.stacks[id];
+  layout.instances = layout.instances.filter(inst => !removed[inst.id]);
+  return true;
+}
+
+function deleteDefinition(defId) {
+  const def = state.catalog[defId];
+  if (!def) return;
+  const count = defUsage(defId);
+  if (count && !confirm('Delete device definition "' + def.name + '"?\n\n' +
+      'It is used by ' + count + ' instance' + (count > 1 ? 's' : '') +
+      ' across your layouts. Those instances will be removed too.')) return;
+
+  flushSave();
+  const activeLayout = {
+    instances: state.devices.map(d => ({ id: d.id, defId: d.defId })),
+    stacks: state.stacks
+  };
+  if (removeDefinitionFromLayout(activeLayout, defId)) {
+    state.devices = state.devices.filter(d => d.defId !== defId);
+    state.stacks = activeLayout.stacks;
+  }
+  for (const name of Object.keys(state.layouts)) {
+    if (name === state.currentLayout) continue;
+    removeDefinitionFromLayout(state.layouts[name], defId);
+  }
+  delete state.catalog[defId];
+  if (!getDev(state.selId)) state.selId = state.devices.length ? state.devices[0].id : null;
+  writeStore();
   refreshAll();
 }
 
@@ -1292,6 +1675,7 @@ function loadSample() {
 
   state.drawer = { w: 600, d: 300, h: 69, gap: 10, constrainInside: true };
   state.devices = [];
+  state.stacks = {};
   state.nextId = 1;
 
   const defs = [
@@ -1302,16 +1686,19 @@ function loadSample() {
     { name: 'External SSD',   w: 105, d: 55,  h: 15, cables: [{ side: 'back',  depth: 25 }, { side: 'none',  depth: 0 }] }
   ];
 
-  const made = defs.map((d, i) => Object.assign({
-    id: 'd' + (state.nextId++), rot: 0, x: 0, y: 0, below: null, ci: i % PALETTE.length
-  }, d));
-
-  state.devices = made;
+  const made = defs.map((d, i) => {
+    const def = newDefinition({ name: d.name, w: d.w, d: d.d, h: d.h, cables: d.cables });
+    const inst = materializeInstance({
+      id: allocInstanceId(), defId: def.id, x: 0, y: 0, rot: 0, ci: i % PALETTE.length
+    }, state.catalog);
+    state.devices.push(inst);
+    return inst;
+  });
 
   /* demo stack: SSD rides on the network switch (30 + 10 + 15 = 55 mm ≤ 69 mm) */
   const sw = made.find(d => d.name === 'Network switch');
   const ssd = made.find(d => d.name === 'External SSD');
-  ssd.below = sw.id;
+  state.stacks[ssd.id] = sw.id;
   centerOnParent(ssd);
 
   state.selId = made[0].id;
@@ -1415,34 +1802,46 @@ function bindEditor() {
 
     if (t.dataset.k === 'below') {
       const newParent = t.value || null;
-      dev.below = newParent;
+      if (newParent) state.stacks[dev.id] = newParent;
+      else delete state.stacks[dev.id];
       if (newParent) centerOnParent(dev);
       renderList(); drawCanvas(); renderBanner(); updateStats(); updatePosInfo();
       return;
     }
 
+    const def = state.catalog[dev.defId];
+    if (!def) return;
+    let defChanged = false;
+
     if (t.dataset.c !== undefined && t.dataset.c !== '') {
       const i = +t.dataset.c;
-      if (!dev.cables[i]) dev.cables[i] = { side: 'none', depth: 0 };
+      if (!def.cables[i]) def.cables[i] = { side: 'none', depth: 0 };
       if (t.dataset.k === 'side') {
-        dev.cables[i].side = t.value;
+        def.cables[i].side = t.value;
         const depthInput = t.parentElement.querySelector('input[data-k="depth"]');
         if (depthInput) {
           depthInput.disabled = (t.value === 'none');
           if (t.value !== 'none' && (!depthInput.value || +depthInput.value === 0)) {
             depthInput.value = 30;
-            dev.cables[i].depth = 30;
+            def.cables[i].depth = 30;
           }
         }
       } else if (t.dataset.k === 'depth') {
-        dev.cables[i].depth = Math.max(0, parseFloat(t.value) || 0);
+        def.cables[i].depth = Math.max(0, parseFloat(t.value) || 0);
       }
+      defChanged = true;
     } else if (t.dataset.k === 'name') {
-      dev.name = t.value || 'Device';
+      def.name = t.value || 'Device';
+      defChanged = true;
     } else if (t.dataset.k === 'w' || t.dataset.k === 'd' || t.dataset.k === 'h') {
-      dev[t.dataset.k] = Math.max(1, parseFloat(t.value) || 1);
+      def[t.dataset.k] = Math.max(1, parseFloat(t.value) || 1);
+      defChanged = true;
     }
 
+    if (defChanged) {
+      syncDefToActive(def.id);
+      renderCatalog();
+    }
     syncList();
     drawCanvas();
     renderBanner();
@@ -1598,12 +1997,19 @@ function init() {
   $('impBtn').addEventListener('click', function () { $('impFile').click(); });
   $('impFile').addEventListener('change', importJSON);
 
+  $('catalog').addEventListener('click', function (e) {
+    const b = e.target.closest('button[data-act]');
+    if (!b) return;
+    if (b.dataset.act === 'place') placeInstance(b.dataset.def);
+    else if (b.dataset.act === 'deldef') deleteDefinition(b.dataset.def);
+  });
+
   $('addBtn').addEventListener('click', function () { addDevice(); });
   $('autoBtn').addEventListener('click', autoArrange);
   $('stackBtn').addEventListener('click', autoStack);
   $('sampleBtn').addEventListener('click', loadSample);
   $('clearBtn').addEventListener('click', function () {
-    state.devices = []; state.selId = null; refreshAll();
+    state.devices = []; state.stacks = {}; state.selId = null; refreshAll();
   });
   $('renumBtn').addEventListener('click', function () {
     state.devices.forEach((d, i) => d.ci = i % PALETTE.length);

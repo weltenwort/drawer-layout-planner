@@ -92,7 +92,7 @@ If bands do overlap, the pair is checked with the 2D rules in §5.
 `analyze()` runs four phases in this order and returns
 `{ errors: string[], warns: string[], devErr: Map<id, count> }`.
 
-### Phase 1 — per-device (iterates `state.devices` order)
+### Phase 1 — per-device (iterates the active layout's `state.devices` composed-instance order)
 
 | ID | Condition | Severity | Message |
 |---|---|---|---|
@@ -106,7 +106,7 @@ If bands do overlap, the pair is checked with the 2D rules in §5.
 
 | ID | Condition | Severity | Message |
 |---|---|---|---|
-| `E-OVERHANG` | a child's footprint is not fully contained in its host's footprint | Error | `"CHILD" overhangs "HOST" — brackets below can only carry it inside that footprint` |
+| `E-OVERHANG` | a child instance's footprint (the child key in the layout's `stacks` map) is not fully contained in its host instance's footprint | Error | `"CHILD" overhangs "HOST" — brackets below can only carry it inside that footprint` |
 
 Containment is tested with the same `EPS`, per edge. A child may be smaller than its host and may
 sit anywhere inside it; it may not extend past any of the four edges, because the brackets are
@@ -152,7 +152,7 @@ Computed on every change, independent of validation:
 | Devices (mm²) | `Σ dev.w × dev.d` — naive sum, counts each device once |
 | Cable space (mm²) | `Σ zone.w × zone.h` — see caveat in doc 07 |
 | Max height | `max over devices of (zOf(dev) + dev.h)` |
-| Stacked | Number of devices with `below !== null` |
+| Stacked | Number of active instances with an entry as a child in the layout's `stacks` map |
 | Floor (mm²) | `drawer.w × drawer.d` |
 
 The 4 mm sampling grid means the percentage is accurate to roughly ±1 % on small drawers and is

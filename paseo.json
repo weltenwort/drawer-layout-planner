@@ -1,0 +1,8 @@
+{
+  "scripts": {
+    "dev": {
+      "type": "service",
+      "command": "python3 -m http.server \"$PASEO_PORT\" --bind 127.0.0.1"
+    }
+  }
+}

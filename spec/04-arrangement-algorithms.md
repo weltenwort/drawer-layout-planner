@@ -11,7 +11,7 @@ Auto-arrange must move stacks as units, so a root is first converted into a `Sta
 
 | Field | Meaning |
 |---|---|
-| `root` | The device object |
+| `root` | The root instance's active view object |
 | `W0`, `H0` | Width/height of the union bounding box of all member footprints |
 | `parts[]` | `{dev, x, y, w, h, rot}` — each member's **rotated** footprint, translated so the union bbox starts at `(0,0)` |
 | `zs[]` | Each member's cable zones, translated by the same offset |
@@ -62,8 +62,8 @@ Bottom-left packer over rigid stack items.
    `itemAt` result.
 
 **Explicitly not considered:** drawer height, band overlaps, host overhang. Auto-arrange never
-creates or removes a `below` link — if the incoming stacks were too tall, they stay too tall and
-`analyze()` will say so.
+creates or removes an entry in the layout's `stacks` map — if the incoming stacks were too tall,
+they stay too tall and `analyze()` will say so.
 
 ---
 
@@ -72,10 +72,10 @@ creates or removes a `below` link — if the incoming stacks were too tall, they
 Greedy nesting: small devices get pushed onto larger ones when both footprint and height allow.
 
 ```
-order       = devices sorted by footprint area, descending
+order       = active instances sorted by footprint area, descending
 hasChild    = {}                       // one child per host, maximum
 for dev of order:
-    if dev.below exists: skip         // already hosted
+    if stacks[dev.id] exists: skip    // already hosted
     for host of order:
         if host == dev or hasChild[host]: continue
         if area(host) <= area(dev): continue
@@ -85,7 +85,7 @@ for dev of order:
             if footprint(dev, rot) fits inside footprint(host): accept
         accepted host:
             rotate dev's subtree if its rotation parity differs from the required rot
-            dev.below = host.id
+            stacks[dev.id] = host.id
             centerOnParent(dev)
             hasChild[host] = true
 ```
@@ -103,9 +103,10 @@ Properties and limits:
   that already carries its own stack moves as a unit.
 - **Overhang is impossible by construction:** the child's footprint is containment-tested against
   the host's footprint in both rotations.
-- Devices that already have a host (`below !== null`) are skipped as candidates, so re-running
-  auto-stack is largely idempotent: it only fills in hosts for devices that are still on the
-  floor. Anything that needs a *different* host must be re-parented by hand in the editor.
+- Instances that already have a host (their id is a key in the layout's `stacks` map) are skipped
+  as candidates, so re-running auto-stack is largely idempotent: it only fills in hosts for
+  instances that are still on the floor. Anything that needs a *different* host must be
+  re-parented by hand in the editor.
 
 ---
 
@@ -124,8 +125,8 @@ for y = 0 … drawer.d step 10
 fallback: {0, 0, 0}
 ```
 
-It considers the floor plane only — height and `below` are irrelevant, and a new device is always
-created unstacked.
+It considers the floor plane only — height and stacking are irrelevant, and a new instance or
+placed definition is always created unstacked.
 
 ---
 
@@ -134,9 +135,11 @@ created unstacked.
 | Action | Effect |
 |---|---|
 | `Auto-arrange` button / `autoArrange()` | Repacks stacks; stack membership unchanged |
-| `Auto-stack` button | Creates `below` links, then repacks |
-| `Unstack all` | Clears every `below` — all devices fall to the floor at their current `(x, y)` |
-| `+ Add`, `Duplicate` | `findFreeSpot`, unstacked |
+| `Auto-stack` button | Creates layout-level `stacks` links, then repacks |
+| `Unstack all` | Clears the layout's `stacks` map — all instances fall to the floor at their current `(x, y)` |
+| `+ Add` | Creates a new definition plus an instance via `findFreeSpot`, unstacked |
+| `+ Place` | Places another instance of an existing definition via `findFreeSpot`, unstacked |
+| `Duplicate` | Places another instance of the same definition via `findFreeSpot`, unstacked |
 | `↻ Rotate` | Rotates the selected subtree in place, no repack |
 
 None of these run validation on their own; they all finish with `refreshAll()`, which redraws and

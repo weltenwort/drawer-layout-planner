@@ -13,7 +13,7 @@ described in docs 01–07.
 - **Minimum wall clearance** — a global "keep N mm of air around every device" setting applied to
   validation and packing.
 - **Band-aware auto-arrange** — let the packer consider stacking as an option, not just the
-  current `below` graph.
+  current layout's `stacks` map.
 - **Explain-why** — highlight the offending rect on the plan when a banner message is hovered.
 - **Free-space map** — a heatmap of the largest remaining contiguous rectangle, which is far more
   useful than a coverage percentage.
@@ -33,10 +33,10 @@ described in docs 01–07.
 - **Confirm destructive actions** — `Clear devices`, `Unstack all`.
 - **Duplicate layout comparison** — show two layouts side by side to answer "does it fit in the
   600 or only the 800?".
-- **Device presets** — a small built-in catalogue (power strip, mini PC, USB hub…) with typical
-  cable depths, since users retype the same boxes.
-- **Drag-to-stack** — hold a modifier and drop a device onto another to set `below`, with
-  automatic centring.
+- **Device presets** — a small built-in set of definitions (power strip, mini PC, USB hub…) with
+  typical cable depths that can be added to the Device library in one click.
+- **Drag-to-stack** — hold a modifier and drop an instance onto another to set its entry in the
+  layout's `stacks` map, with automatic centring.
 - **Multi-select** — move and rotate several devices as a group.
 - **Plan zoom/pan** and a mm ruler along both edges.
 - **Accessibility** — `aria-live` on the banner, focusable plan items, non-colour identity cue.
@@ -46,6 +46,6 @@ described in docs 01–07.
 - **Auto-export reminder** — warn when the library has not been exported in a while.
 - **Per-layout JSON** — export just the active layout.
 - **Named scenario sets** — group layouts by project instead of one flat library.
-- **Storage schema migrations** — an explicit migration chain once a breaking change is needed,
-  instead of relying on `normLayout` defaults.
+- **Storage schema migrations** — an explicit versioned migration chain now that v3→v4 moves
+  definitions into a shared catalog and stacking into layouts.
 - **File System Access API** — save straight to a `.json` file instead of downloading.

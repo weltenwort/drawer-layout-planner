@@ -4,27 +4,34 @@
 
 | Key | Format | Status |
 |---|---|---|
-| `drawer-planner-v3` | library, schema 3 | **current**, written on every save |
-| `drawer-planner-v2` | library, schema 2 | read once for migration if v3 is absent |
-| `drawer-planner-v1` | single layout, schema 1 | read once for migration if v3 and v2 are absent |
+| `drawer-planner-v4` | library, schema 4 | **current**, written on every save |
+| `drawer-planner-v3` | library, schema 3 | read once for migration if v4 is absent |
+| `drawer-planner-v2` | library, schema 2 | read once for migration if v4 and v3 are absent |
+| `drawer-planner-v1` | single layout, schema 1 | read once for migration if v4, v3 and v2 are absent |
 
 Migration is lazy: nothing is written until the first save after a successful load. A migrated
-library is re-saved in v3 shape on the next mutation.
+library is re-saved in v4 shape on the next mutation.
 
-### `drawer-planner-v3` value
+### `drawer-planner-v4` value
 
 ```json
 {
-  "v": 3,
+  "v": 4,
   "app": "drawer-planner",
   "currentLayout": "Sample devices",
+  "nextDefId": 6,
+  "devices": {
+    "d1": { "id": "d1", "name": "Power strip", "w": 320, "d": 55, "h": 40,
+            "cables": [ {"side":"right","depth":50}, {"side":"none","depth":0} ] }
+  },
   "layouts": {
     "Sample devices": {
       "drawer":  { "w": 600, "d": 300, "h": 69, "gap": 10, "constrainInside": true },
-      "devices": [ { "id": "d1", "name": "Power strip", "w": 320, "d": 55, "h": 40,
-                     "rot": 0, "x": 0, "y": 0, "below": null, "ci": 0,
-                     "cables": [ {"side":"right","depth":50}, {"side":"none","depth":0} ] } ],
-      "nextId": 6,
+      "instances": [
+        { "id": "i1", "defId": "d1", "x": 0, "y": 0, "rot": 0, "ci": 0 }
+      ],
+      "stacks": {},
+      "nextId": 2,
       "snap": 5,
       "updated": 1767261600000
     }
@@ -32,8 +39,10 @@ library is re-saved in v3 shape on the next mutation.
 }
 ```
 
-`updated` is a snapshot timestamp only; nothing reads it. There is no schema migration function —
-version differences are absorbed entirely by `normLayout()`'s defaulting and coercion.
+`updated` is a snapshot timestamp only; nothing reads it. `devices` is the shared definition
+catalog; layout entries store only placement instances (`id`, `defId`, `x`, `y`, `rot`, `ci`) and
+a `stacks` map of instance ids. There is no schema-version switch function — `normalizeLibrary()`
+handles both v4 and legacy shapes, defaulting/coercing fields and migrating old layouts.
 
 ## 2. Save behaviour
 
@@ -43,39 +52,49 @@ version differences are absorbed entirely by `normLayout()`'s defaulting and coe
 - `flushSave()` is also called on `beforeunload`, on `visibilitychange` when the tab becomes
   hidden, before switching / creating / copying / exporting a layout.
 - A write always snapshots the **active** working state into `state.layouts[currentLayout]` first,
-  so the in-memory library and the working copy cannot drift.
+  so the in-memory library and the working copy cannot drift. The shared definition catalog and
+  `nextDefId` are written alongside the layouts.
 - On a `QuotaExceededError` or a blocked store (private mode) the `savedNote` line switches to
   `⚠ Auto-save unavailable (storage blocked or full) — use Export JSON.` and the app keeps working.
 - On success `savedNote` shows `Auto-saved "<layout>" at HH:MM:SS · N layouts in this browser.`
 
 ## 3. Load behaviour
 
-`loadStore()` tries, in order: v3 → v2 → v1.
+`loadStore()` tries, in order: v4 → v3 → v2 → v1.
 
-1. Parse; reject if `layouts` is missing/empty (v3/v2) or if the object is not a layout (v1).
-2. `normLayout()` every entry.
+1. Parse; reject if `layouts` is missing/empty (v4/v3/v2) or if the object is not a layout (v1).
+2. `normalizeLibrary()` builds a normalized `{ devices, nextDefId, layouts }`. Legacy layouts
+   with a `devices[]` array are migrated per doc 02 §8: definitions are hoisted into the shared
+   catalog, placements become instances, and `below` pointers become layout `stacks` entries.
 3. `currentLayout` = stored name if it still exists, else the first key.
-4. `adoptLayout()` copies the entry into the working `state` and selects the first device.
+4. `adoptLayout()` copies the entry into the working `state` and composes active instances with
+   their definitions; selects the first instance.
 5. Return `true`.
 
-If all three keys are absent or unusable, the app seeds the library with the built-in example
-layout (`Sample devices`), which is then written on the next save.
+If all keys are absent or unusable, the app seeds the library with the built-in example layout
+(`Sample devices`), which is then written on the next save.
 
 ## 4. Layout library operations
 
 | Operation | Semantics |
 |---|---|
 | **Open** | Flush current, adopt the target, refresh. A no-op if the name does not exist. |
-| **+ New** | Blank device list, **same drawer dimensions and gap** as the current layout, snap preserved. Name `New layout`, suffixed if taken. |
-| **Duplicate** | Deep copy of the current layout. Name `"<current> copy"`. |
+| **+ New** | Blank instance list and stacks, **same drawer dimensions and gap** as the current layout, snap preserved. Shares the existing device catalog. Name `New layout`, suffixed if taken. |
+| **Duplicate** | Deep copy of the current layout's drawer, placements, stacks and nextId. References the **same** device definitions rather than duplicating the catalog. Name `"<current> copy"`. |
 | **Rename** | Delete the old key, write under the new one. Empty input reverts. A taken name is suffixed rather than overwriting. |
-| **Delete** | Refused if it is the last layout (with an explanatory alert). Otherwise confirmed, then the first remaining layout is adopted. |
-| **Load example** | Creates a *new* layout rather than replacing the current one, so user work is never clobbered. |
+| **Delete** | Refused if it is the last layout (with an explanatory alert). Otherwise confirmed, then the first remaining layout is adopted. Definitions remain in the catalog until explicitly deleted there. |
+| **Load example** | Creates a *new* layout and adds its five definitions to the catalog, rather than replacing the current layout or catalog, so user work is never clobbered. |
 
 `uniqueName(base)` appends `" 2"`, `" 3"`, … until free.
 
 Layout names are the dictionary keys, so they are unique by construction; collisions are resolved
 by renaming, never by overwriting (except on an explicit import overwrite).
+
+### Device definition deletion
+
+Deleting a definition from the Device library removes every instance that references it across all
+layouts (re-parenting any stacked children to a surviving host when possible) and then deletes the
+catalog entry. If any instances use it, a confirmation shows the usage count first.
 
 ## 5. Export
 
@@ -83,36 +102,47 @@ The **Export JSON** button downloads the whole library:
 
 - Filename: `drawer-layouts-YYYY-MM-DD.json`
 - Pretty-printed with 2-space indent, `application/json`
-- Includes every layout, plus `currentLayout`, `app`, `v`, `exported`
+- Includes the shared `devices` catalog, `nextDefId`, every layout (with placements and stacks),
+  plus `currentLayout`, `app`, `v: 4`, `exported`
 - Object URLs are revoked 2 s after the click
 
 Export is the only durable backup: clearing site data destroys the `localStorage` copy.
 
 ## 6. Import
 
-`normalizeImport()` accepts two shapes:
+`normalizeImport()` accepts two shapes and normalizes/migrates them with `normalizeLibrary()`:
 
-1. **Library** — top-level `layouts` object → imported as-is.
-2. **Bare layout** — top-level `drawer` + `devices` array → wrapped as a single layout named after
-   the file (extension stripped).
+1. **Library** — top-level `layouts` object (v4 with catalog, or legacy v1–v3) → normalized.
+2. **Bare legacy layout** — top-level `drawer` + `devices` array → wrapped as a single layout
+   named after the file (extension stripped) and migrated.
 
 Anything else throws `Unrecognised file — expected a drawer-planner export.` and the error is shown
-in an alert; the existing library is untouched.
+in an alert; the existing library or catalog is untouched.
 
 Merge algorithm:
 
-1. For every incoming name, `normLayout()` it.
-2. If any incoming name already exists, ask once:
+1. Normalize/migrate the incoming library (`devices`, `nextDefId`, `layouts`).
+2. Merge the incoming **device definitions** into `state.catalog`:
+   - an unused definition id is kept as-is;
+   - if the id already exists with identical physical fields (`name`, `w`, `d`, `h`, `cables`),
+     the existing definition is reused;
+   - if the id collides with a different definition, the incoming definition receives a fresh
+     library-wide id and references in the incoming layouts are remapped.
+3. If any incoming layout name already exists, ask once:
    - **OK** → overwrite the clashing entries.
    - **Cancel** → keep both; the incoming entry is renamed with `uniqueName()`.
-3. Import non-clashing entries under their own names.
-4. Adopt `currentLayout` from the file if it survived, else the last imported layout.
-5. Save, refresh, and report `Imported N layout(s); R renamed to avoid clashes.` in `savedNote`.
+4. Import non-clashing entries under their own names, remapping instance `defId`s as needed.
+5. Adopt `currentLayout` from the file if it survived (following any rename), else the last
+   imported layout.
+6. Save, refresh, and report `Imported N layout(s); R renamed to avoid clashes.` in `savedNote`.
 
 The file input's value is cleared afterwards so the same file can be re-imported in one session.
 
-Compatibility: v1 and v2 exports import cleanly. v1/v2 devices have no `below` field → normalised
-to `null` (floor). v1/v2 drawers have no `gap` → normalised to `10`.
+Compatibility: v1–v3 exports import cleanly. Legacy devices are hoisted into shared definitions:
+copies with the same old id and identical physical fields share a definition, while diverged copies
+get separate definitions so existing layouts keep their current dimensions. Old `below` links become
+layout `stacks` entries; old `x/y/rot/ci` become instances. v1/v2 drawers have no `gap` → normalised
+to `10`.
 
 ## 7. Data-loss risks
 

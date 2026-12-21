@@ -7,9 +7,10 @@
 │  sidebar (390 px)         │  #banner   verdict + problem list       │
 │  Layout library           ├─────────────────────────────────────────┤
 │  Drawer                   │  #stage → <svg id="plan">               │
-│  Devices                  │         plan view, viewBox in mm        │
-│  Selected device          ├─────────────────────────────────────────┤
-│  Actions                  │  #status   usage bar + stat row         │
+│  Device library           │         plan view, viewBox in mm        │
+│  Devices in this layout   ├─────────────────────────────────────────┤
+│  Selected device          │  #status   usage bar + stat row         │
+│  Actions                  │                                         │
 └───────────────────────────┴─────────────────────────────────────────┘
 ```
 
@@ -21,8 +22,9 @@ Below 900 px viewport width the shell collapses to one column with the sidebar c
 |---|---|---|
 | **Layout library** | `layoutSel`, `layoutName`, `newBtn`, `copyBtn`, `delBtn`, `expBtn`, `impBtn`, `impFile`, `savedNote` | Active-layout dropdown, rename field, new / duplicate / delete, export / import, autosave status line |
 | **Drawer** | `preset`, `dw`, `dd`, `dh`, `dgap`, `snapsel`, `cin` | Preset dropdown (`Tiefe × Breite`), width / depth / height / stack-clearance fields, snap grid, "cable space must stay inside drawer" |
-| **Devices** | `addBtn`, `list` | `+ Add` and the device rows — colour dot, name, `w×d×h`, `↑` prefix when stacked |
-| **Selected device** | `editor` (rebuilt) | Name, `w` / `d` / `h`, "sits on top of" dropdown, live elevation readout, two cable rows, Rotate / Duplicate / Delete, position readout |
+| **Device library** | `catalog` (rebuilt) | Shared definitions: name, `w×d×h`, instance count across the library, `+ Place` (create another instance in the current layout), `×` (delete definition from all layouts, with confirmation if used) |
+| **Devices in this layout** | `addBtn`, `list` | `+ Add` (new definition + instance) and the instance rows — colour dot, definition name, `w×d×h`, `↑` prefix when stacked |
+| **Selected device** | `editor` (rebuilt) | Shared-definition usage note, Name, `w` / `d` / `h`, "sits on top of" dropdown, live elevation readout, two cable rows, Rotate / Duplicate / Delete, position readout |
 | **Actions** | `autoBtn`, `stackBtn`, `sampleBtn`, `clearBtn`, `renumBtn`, `unstackBtn` | Auto-arrange, Auto-stack, Load example, Clear devices, Re-color, Unstack all, plus the hint text |
 
 ### Banner (`#banner`)
@@ -42,15 +44,16 @@ A thin progress bar (floor usage %) followed by the stat row described in doc 03
 
 | Control | Behaviour |
 |---|---|
-| Name | Free text; empty coerces to `Device` |
-| `w` / `d` / `h` | `min=1`, coerced `≥ 1`; changing `h` re-derives every elevation above it immediately |
-| **Sits on top of** | Lists every device except the selected one and its descendants, sorted by name, with its size and height. `— drawer floor —` clears `below`. Choosing a host **centres the device on it** |
-| Elevation readout | `On the drawer floor · top at X mm of H mm` or `Elevation Z mm above the floor (level N) · top at T mm of H mm`. Recomputed live |
-| Cable side | `none` / `back` / `front` / `left` / `right`; selecting a side enables the depth field and seeds it with `30` if it was 0 |
-| Cable depth | `min=0`, coerced `≥ 0`; disabled while `side === none` |
-| Rotate | Rotates the **subtree** rigidly about the selected device's footprint centre |
-| Duplicate | New device, same box and cables, `below = null`, placed via `findFreeSpot`, colour advances |
-| Delete | Removes the device; its children are re-parented to the deleted device's parent (or the floor) |
+| Shared-definition note | Shows how many instances across all layouts use the selected instance's definition; physical edits apply to all of them |
+| Name | Free text; edits the shared definition; empty coerces to `Device` |
+| `w` / `d` / `h` | `min=1`, coerced `≥ 1`; edits the shared definition, so every instance of it in every layout updates immediately; changing `h` re-derives elevations |
+| **Sits on top of** | Lists every active instance except the selected one and its descendants, sorted by name, with its size and height. `— drawer floor —` removes the selected instance's entry from the layout's `stacks` map. Choosing a host **centres the device on it** |
+| Elevation readout | `On the drawer floor · top at X mm of H mm` or `Elevation Z mm above the floor (level N) · top at T mm of H mm`. Recomputed live from the layout's `stacks` map |
+| Cable side | `none` / `back` / `front` / `left` / `right`; edits the shared definition; selecting a side enables the depth field and seeds it with `30` if it was 0 |
+| Cable depth | `min=0`, coerced `≥ 0`; disabled while `side === none`; edits the shared definition |
+| Rotate | Rotates the **subtree** rigidly about the selected instance's footprint centre; updates only this instance and its descendants |
+| Duplicate | Creates another **instance** of the same definition (no new definition), placed via `findFreeSpot`, unstacked, colour advances |
+| Delete | Removes only the selected instance; its children are re-parented to the deleted instance's host (or the floor). The definition stays in the Device library |
 | Position readout | `x · y` and `· rotated 90°` when rotated; updated live during a drag |
 
 Editing the selected device never re-renders the whole editor (so focus and caret survive); it
@@ -61,7 +64,7 @@ calls `syncList()` + `drawCanvas()` + banner + stats instead.
 | Gesture | Result |
 |---|---|
 | Click empty drawer | Deselect |
-| Click a device | Select the **topmost** device at that point (highest `z`, then latest in the list) |
+| Click a device | Select the **topmost** instance at that point (highest `z`, then latest in the list) |
 | Drag a device | Moves it **and everything stacked on it**; offsets are captured at pointerdown so the stack stays rigid |
 | Drag with `Alt` | Free positioning, snap ignored |
 | Click on a stack without moving | Cycles the selection through the devices at that point, top layer first |
@@ -129,15 +132,16 @@ Derived sizes:
 ### Palette
 
 `#3b82f6 #f97316 #10b981 #8b5cf6 #ec4899 #eab308 #06b6d4 #64748b #ef4444 #84cc16`
-indexed by `ci mod 10`. New devices take the next index; **Re-color** reassigns all of them
-sequentially.
+indexed by `ci mod 10`. Colour is stored per instance: new instances take the next index;
+**Re-color** reassigns all active instances sequentially.
 
 ## 6. Accessibility notes
 
 - Controls are native `button`, `input`, `select` elements with labels, so focus, tabbing and
   screen-reader names work as the browser provides them.
-- Devices on the plan are `<text>` + `<rect>` inside a `<g>` with `data-id`; they are not focusable
-  and carry no ARIA role or label. Keyboard interaction happens through the sidebar.
+- Instances on the plan are `<text>` + `<rect>` inside a `<g>` with `data-id`; they are not focusable
+  and carry no ARIA role or label. Keyboard interaction happens through the sidebar; Device library
+  actions are native buttons.
 - Device identity is conveyed by colour **plus** the printed name, so colour alone is not the only
   cue — but a very small device may show no name at all.
 - State changes (verdict banner, autosave note, stat row) are not announced via `aria-live`.

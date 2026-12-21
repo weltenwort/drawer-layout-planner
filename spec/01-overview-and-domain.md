@@ -69,27 +69,28 @@ The preset dropdown is a shortcut only. Editing any dimension field switches the
 | Term | Meaning |
 |---|---|
 | **Drawer** | The usable interior box: width `w`, depth `d`, height `h`, plus the stack clearance `gap`. |
-| **Device** | A rectangular object with a bounding box, placed at `(x, y)` with rotation `0` or `90`. |
-| **Footprint** | The device's rectangle projected onto the drawer floor, *after* rotation. |
+| **Device definition** | The shared physical device: name, dimensions `(w, d, h)` and up to two cable slots. Stored once in the library catalog. |
+| **Instance** | One occurrence of a definition in a layout: reference to the definition, position `(x, y)`, rotation, colour. Multiple instances of one definition may exist. |
+| **Footprint** | The instance's rectangle projected onto the drawer floor, *after* rotation. |
 | **Cable zone** | A strip of reserved floor space along one edge of a device's footprint, of width `depth`. |
 | **Cable depth** | How far the cable zone must stick out from that edge: plug + bend radius + slack, in mm. |
-| **Stack** | A chain of devices linked by `below`. A device with no `below` is a **root** and sits on the drawer floor. |
-| **Root** | A device whose `below` is `null` — it rests on the drawer floor at `z = 0`. |
-| **Host / parent** | The device named by another device's `below`. |
-| **Child** | A device whose `below` points at a given device. |
-| **Descendant** | Anything transitively above a device (child, grandchild, …). |
+| **Stack** | A chain of instances linked by the layout's `stacks` map. An instance with no host sits on the drawer floor. |
+| **Root** | An instance with no entry in the layout's `stacks` map — it rests on the drawer floor at `z = 0`. |
+| **Host / parent** | The instance named by another instance's entry in the layout's `stacks` map. |
+| **Child** | An instance whose `stacks` entry points at a given instance. |
+| **Descendant** | Anything transitively above an instance (child, grandchild, …). |
 | **Elevation `z`** | Derived underside height above the drawer floor, in mm. Never stored. |
 | **Band** | The vertical interval `[z, z + h)` occupied by a device. |
 | **Gap / stack clearance** | Vertical distance inserted between a host's top face and its child's underside — bracket thickness plus ventilation. One global value per drawer. |
 | **Stack item** | The composite bounding box of a root plus all its descendants, used by auto-arrange. |
-| **Layout** | One named entry: a drawer plus a device list. |
-| **Library** | The dictionary of named layouts, persisted as a whole. |
+| **Layout** | One named entry: a drawer, its placed instances, and its `stacks` relationships. |
+| **Library** | The shared device-definition catalog plus the dictionary of named layouts, persisted as a whole. |
 
 ## 5. In scope
 
-- Arbitrary number of devices, each with a bounding box and up to two cable clearance sides.
-- Axis-aligned placement with 90° rotations.
-- Arbitrary stacking depth (device on device on device…), with a global vertical gap.
+- A shared catalog of device definitions, each with a bounding box and up to two cable clearance sides, reusable across layouts and multiple instances.
+- Axis-aligned instance placement with 90° rotations.
+- Per-layout stacking: arbitrary depth (device on device on device…), with a global vertical gap.
 - 3D-aware collision and height validation.
 - Live feedback: red-outlined offenders, a verdict banner, floor-usage percentage.
 - Named layout library in `localStorage` plus JSON export/import.
