@@ -7,14 +7,15 @@
 │  sidebar (390 px)         │  #banner   verdict + problem list       │
 │  Layout library           ├─────────────────────────────────────────┤
 │  Drawer                   │  #stage → <svg id="plan">               │
-│  Device library           │         plan view, viewBox in mm        │
-│  Devices in this layout   ├─────────────────────────────────────────┤
-│  Selected device          │  #status   usage bar + stat row         │
-│  Actions                  │                                         │
+│  Device library (shared)  │         plan view, viewBox in mm        │
+│    catalog + defEditor    │         + floating #editor overlay      │
+│  Placed devices (layout)  ├─────────────────────────────────────────┤
+│  Actions                  │  #status   usage bar + stat row         │
 └───────────────────────────┴─────────────────────────────────────────┘
 ```
 
-Below 900 px viewport width the shell collapses to one column with the sidebar capped at 46 vh.
+Below 900 px viewport width the shell collapses to one column with the sidebar capped at 46 vh;
+the instance editor overlay moves to a bottom sheet over the plan.
 
 ### Sidebar cards and controls
 
@@ -22,10 +23,13 @@ Below 900 px viewport width the shell collapses to one column with the sidebar c
 |---|---|---|
 | **Layout library** | `layoutSel`, `layoutName`, `newBtn`, `copyBtn`, `delBtn`, `expBtn`, `impBtn`, `impFile`, `savedNote` | Active-layout dropdown, rename field, new / duplicate / delete, export / import, autosave status line |
 | **Drawer** | `preset`, `dw`, `dd`, `dh`, `dgap`, `snapsel`, `cin` | Preset dropdown (`Tiefe × Breite`), width / depth / height / stack-clearance fields, snap grid, "cable space must stay inside drawer" |
-| **Device library** | `catalog` (rebuilt) | Shared definitions: name, `w×d×h`, instance count across the library, `+ Place` (create another instance in the current layout), `×` (delete definition from all layouts, with confirmation if used) |
-| **Devices in this layout** | `addBtn`, `list` | `+ Add` (new definition + instance) and the support-forest instance rows: colour dot, definition name, `w×d×h`, indented `↳` children, `↑Z` elevation prefix when stacked |
-| **Selected device** | `editor` (rebuilt) | Shared-definition usage note, Name, `w` / `d` / `h`, “Sits on top of (move onto host)” dropdown, live elevation/host readout, two cable rows, Rotate / Duplicate / Delete, Send to back / Bring to top tie-break buttons, position readout |
+| **Device library** (accented as `shared`) | `addDefBtn`, `catalog` (rebuilt), `defEditor` (rebuilt) | Shared definitions: selectable rows with name, `w×d×h`, instance count across the library, `+ Place` (create another instance in the current layout), `×` (delete definition from all layouts, with confirmation if used). `+ New` creates a new shared definition only (no instance) and opens it in the Definition editor below the list. Selecting a row opens that definition's editor: usage line, Name, `w` / `d` / `h`, two cable rows, `+ Place in layout`, Delete definition |
+| **Placed devices** (accented as `this layout`) | `list` | Support-forest instance rows: colour dot, definition name, `w×d×h`, indented `↳` children, `↑Z` elevation prefix when stacked. Selecting a row or a plan device opens the floating Instance editor overlay. There is no add button here: instances are placed from the Device library |
+| **Instance editor overlay** | `editor` (rebuilt; inside `#stage`) | Shown only while an instance is selected; floating top-right over the plan (bottom sheet below 900 px). Header dot, name, `Placed instance · this layout`, close `×`; shared-definition reference line (name, size, usage count, `Edit` button that selects the definition in the library editor); “Sits on top of (move onto host)” dropdown, live elevation/host readout, notice area, Rotate / Duplicate / Delete, Send to back / Bring to top tie-break buttons, position readout. Contains no shared physical fields |
 | **Actions** | `autoBtn`, `stackBtn`, `sampleBtn`, `clearBtn`, `renumBtn`, `unstackBtn` | Auto-arrange, Auto-stack, Load example, Clear devices, Re-color, Unstack all (flatten elevated devices onto free floor spots), plus the geometry-stacking hint text |
+
+The Device library and Placed devices cards have distinct labels/tags and left accent borders,
+reflecting that definitions are library-wide while placed instances belong to the active layout.
 
 ### Banner (`#banner`)
 
@@ -40,25 +44,43 @@ Below 900 px viewport width the shell collapses to one column with the sidebar c
 A thin progress bar (floor usage %) followed by the stat row described in doc 03 §7:
 `% of floor used`, `Devices`, `Cable space`, `Max height`, `Stacked`, `Floor`.
 
-## 2. Editor field behaviour
+## 2. Editors
+
+Library definitions and placed instances have separate editors. Shared physical fields are edited
+only in the Device library editor; the floating Instance editor edits only how that instance is
+placed and stacked. Definition selection (`selDefId`) and instance selection (`selId`) are
+independent: opening or closing one does not change the other.
+
+### 2.1 Definition editor (Device library)
 
 | Control | Behaviour |
 |---|---|
-| Shared-definition note | Shows how many instances across all layouts use the selected instance's definition; physical edits apply to all of them |
-| Name | Free text; edits the shared definition; empty coerces to `Device` |
-| `w` / `d` / `h` | `min=1`, coerced `≥ 1`; edits the shared definition, so every instance of it in every layout updates immediately; changing `h` re-derives elevations |
-| **Sits on top of** | Label “move onto host”. Lists every active instance that is not the selected one or a descendant **and whose footprint can contain the selected footprint in either orientation**, sorted by name, with size and height. `— drawer floor —` relocates the selected subtree to a free floor spot so it is no longer contained by a host; if no floor spot is found it keeps the current position and shows a notice. Choosing a host rotates the subtree 90° only if needed to fit, positions it inside the host (centring when free, otherwise an edge-contact spot avoiding existing children), and adjusts `rank` when identical footprints need the selected device placed directly above the host. If the chosen host has no free interior spot (or geometry would otherwise make a different device the direct host), the move is a **no-op** that restores the previous geometry/rank, shows a visible inline notice in the editor, and refreshes the dropdown back to the actual current host/floor |
-| Elevation readout | `On the drawer floor · top at X mm of H mm` or `Elevation Z mm above the floor (level N) on HOST · top at T mm of H mm`. Recomputed live from the geometry-derived support forest |
+| Definition row | Native buttons per definition select it in the library editor and mark the row selected. `+ Place` places an instance in the current layout; `×` deletes the definition from all layouts (confirmation when used) |
+| `+ New` | Creates a new shared definition (no instance) and opens/focuses its name in the Definition editor |
+| Usage line | Shows how many placed instances across all layouts use this definition; physical edits apply to all of them |
+| Name | Free text; edits the shared definition; empty coerces to `Device`; updates all instance labels immediately |
+| `w` / `d` / `h` | `min=1`, coerced `≥ 1`; edits the shared definition, so every instance of it in every layout updates immediately; changing `h` re-derives elevations and changing footprint dimensions re-derives support |
 | Cable side | `none` / `back` / `front` / `left` / `right`; edits the shared definition; selecting a side enables the depth field and seeds it with `30` if it was 0 |
 | Cable depth | `min=0`, coerced `≥ 0`; disabled while `side === none`; edits the shared definition |
+| `+ Place in layout` | Creates a floor-level instance of the selected definition via `findFreeSpot`, selects it and opens the Instance editor overlay |
+| Delete definition | Removes the definition and every instance that references it across all layouts (confirmation when used) |
+
+Typing in the Definition editor never re-renders the form itself (so focus and caret survive); it
+updates the catalog row, placed list, instance overlay (if open), plan, banner and stats.
+
+### 2.2 Instance editor overlay (placed device)
+
+| Control | Behaviour |
+|---|---|
+| Header `×` | Deselects the instance and hides the overlay; clicking an empty plan area does the same |
+| Shared definition reference | Shows the definition name, `w×d×h`, and instance count across layouts; `Edit` selects that definition in the Device library editor (leaving the instance selected) |
+| **Sits on top of** | Label “move onto host”. Lists every active instance that is not the selected one or a descendant **and whose footprint can contain the selected footprint in either orientation**, sorted by name, with size and height. `— drawer floor —` relocates the selected subtree to a free floor spot so it is no longer contained by a host; if no floor spot is found it keeps the current position and shows a notice. Choosing a host rotates the subtree 90° only if needed to fit, positions it inside the host (centring when free, otherwise an edge-contact spot avoiding existing children), and adjusts `rank` when identical footprints need the selected device placed directly above the host. If the chosen host has no free interior spot (or geometry would otherwise make a different device the direct host), the move is a **no-op** that restores the previous geometry/rank, shows a visible inline notice in the editor, and refreshes the dropdown back to the actual current host/floor |
+| Elevation readout | `On the drawer floor · top at X mm of H mm` or `Elevation Z mm above the floor (level N) on HOST · top at T mm of H mm`. Recomputed live from the geometry-derived support forest |
 | Rotate | Rotates the **derived subtree** rigidly about the selected instance's footprint centre; updates only this instance and its descendants. After rotating, support re-derives from geometry (a child may peel off to the floor or re-parent) |
 | Duplicate | Creates another **instance** of the same definition (no new definition), placed floor-level via `findFreeSpot` with the next `rank`, colour advances |
 | Delete | Removes only the selected instance; deleting a host lets geometry re-parent contained children to the next enclosing device or the floor. The definition stays in the Device library |
 | Send to back / Bring to top | Adjusts persisted `rank` to the lowest/highest value; matters for identical footprints (higher rank sits on top). Deterministic tie-break order |
 | Position readout | `x · y` and `· rotated 90°` when rotated; updated live during a drag |
-
-Editing the selected device never re-renders the whole editor (so focus and caret survive); it
-calls `syncList()` + `drawCanvas()` + banner + stats instead.
 
 ## 3. Plan interaction
 
@@ -152,8 +174,9 @@ indexed by `ci mod 10`. Colour is stored per instance: new instances take the ne
 - Controls are native `button`, `input`, `select` elements with labels, so focus, tabbing and
   screen-reader names work as the browser provides them.
 - Instances on the plan are `<text>` + `<rect>` inside a `<g>` with `data-id`; they are not focusable
-  and carry no ARIA role or label. Keyboard interaction happens through the sidebar; Device library
-  actions are native buttons.
+  and carry no ARIA role or label. Keyboard interaction happens through the sidebar and the floating
+  overlay; Device library definition rows are native selection buttons with separate native
+  Place/Delete buttons, and the overlay is an `<aside aria-label="Selected placed device">`.
 - Device identity is conveyed by colour **plus** the printed name, so colour alone is not the only
   cue — but a very small device may show no name at all.
 - State changes (verdict banner, autosave note, stat row) are not announced via `aria-live`.

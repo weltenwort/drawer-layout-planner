@@ -12,6 +12,7 @@ the whole layout library.
 | `catalog` | `{ [defId: string]: DeviceDef }` | Library-wide shared physical device definitions |
 | `devices` | DeviceView[] | Active layout's instances, each composed with its definition's physical fields, in draw order |
 | `selId` | string \| null | Instance id of the currently selected device |
+| `selDefId` | string \| null | Definition id currently open in the library editor (UI selection only; not persisted) |
 | `nextId` | number | Next numeric suffix for **instance** ids in the active layout; monotonically increasing |
 | `nextDefId` | number | Next numeric suffix for shared **definition** ids; library-wide, monotonically increasing |
 | `snap` | number | Snap grid in mm; `0` disables snapping |
@@ -155,7 +156,8 @@ These hold after normalisation has run on any input:
 12. **`nextId` ≥ (highest numeric instance id suffix + 1)** per layout; **`nextDefId` ≥ (highest
     numeric definition id suffix + 1)** for the library.
 13. **`selId`** either names an existing active instance or is `null`.
-14. **`name` is a non-empty string** (falls back to `"Device"`).
+14. **`selDefId`** either names an existing catalog definition or is `null`.
+15. **`name` is a non-empty string** (falls back to `"Device"`).
 
 No user-facing action can leave a dangling support link or cycle: support is never stored, and
 containment/tie-break resolution always yields a valid forest.

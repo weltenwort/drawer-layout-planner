@@ -151,8 +151,8 @@ or sit inside any existing footprint — new instances are floor-level. Optional
 | `Auto-arrange` button / `autoArrange()` | Repacks derived stack roots as rigid items; containment-derived membership unchanged |
 | `Auto-stack` button | Physically moves floor subtrees into larger hosts (geometry-derived stacks), then repacks |
 | `Unstack all` | Flattens the derived forest: repeatedly moves elevated leaf instances onto free floor spots until none remain elevated (best effort if no floor space) |
-| `+ Add` | Creates a new definition plus a rank-topped instance via `findFreeSpot`, floor-level |
-| `+ Place` | Places another instance of an existing definition via `findFreeSpot`, floor-level |
+| `+ New` (Device library) | Creates a new shared definition only and opens it in the Definition editor; places no instance |
+| `+ Place` / `+ Place in layout` | Places an instance of an existing definition via `findFreeSpot`, floor-level, and selects it |
 | `Duplicate` | Places another instance of the same definition via `findFreeSpot`, floor-level |
 | `↻ Rotate` | Rotates the selected derived subtree rigidly; re-derives support afterwards |
 | Editor `Sits on top of` | Host choice positions the subtree onto the host (avoiding existing children when possible); if no free interior spot exists or the chosen device would not become direct host, it is a no-op with an inline notice and the dropdown refreshes to the real host. Floor choice relocates it to a free floor spot, or no-ops with a notice if none exists |

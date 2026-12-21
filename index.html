@@ -55,11 +55,22 @@ button.mini{padding:2px 7px;font-size:11px;border-radius:6px;line-height:1.5;}
 }
 .row-item:hover{background:#f1f5fa;}
 .row-item.sel{background:#eef3ff;border-color:#c7d8ff;}
-.def-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);}
-.def-row:last-child{border-bottom:none;}
-.def-name{font-size:12.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.def-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 6px;border:1px solid transparent;border-bottom-color:var(--line);border-radius:7px;}
+.def-row:last-child{border-bottom-color:transparent;}
+.def-row:hover{background:#f1f5fa;}
+.def-row.sel{background:#eef3ff;border-color:#c7d8ff;}
+.def-select{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:0;width:100%;padding:0;border:none;background:transparent;color:inherit;text-align:left;cursor:pointer;}
+.def-select:hover{background:transparent;}
+.def-name{font-size:12.5px;font-weight:500;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .def-meta{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;}
 .def-actions{display:flex;gap:4px;}
+.def-editor{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);}
+.def-editor-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:10.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);}
+.def-usage{font-size:11px;color:var(--muted);line-height:1.45;margin:0 0 9px;}
+.def-usage b{color:var(--ink);font-weight:600;}
+.tag{display:inline-block;vertical-align:middle;margin-left:6px;padding:1px 6px;border-radius:999px;border:1px solid #dde5ef;background:#eef2f8;color:#5b6b80;font-size:9px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;}
+.card.library{border-left:3px solid #93b4f7;}
+.card.placed{border-left:3px solid #9fd9bd;}
 .dot{width:11px;height:11px;border-radius:3px;}
 .nm{font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .dm{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;}
@@ -80,8 +91,26 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0;}
 .verdict .sub{font-weight:500;opacity:.75;font-size:12.5px;}
 .issues{margin:8px 0 0;padding-left:20px;font-size:12.5px;color:#b3271c;}
 .issues li{margin-bottom:2px;}
-#stage{flex:1;min-height:0;padding:10px 16px 6px;display:flex;}
+#stage{flex:1;min-height:0;padding:10px 16px 6px;display:flex;position:relative;}
 #plan{width:100%;height:100%;display:block;touch-action:none;user-select:none;}
+#editor{
+  position:absolute;top:18px;right:22px;width:min(292px,calc(100% - 44px));max-height:calc(100% - 36px);
+  overflow-y:auto;z-index:5;padding:12px;border:1px solid #d3deec;border-radius:12px;
+  background:rgba(255,255,255,.97);box-shadow:0 12px 34px rgba(20,27,38,.18);
+}
+#editor:empty{display:none;}
+.ov-head{display:flex;align-items:flex-start;gap:8px;margin-bottom:9px;}
+.ov-head .dot{margin-top:3px;flex:0 0 auto;}
+.ov-title{min-width:0;flex:1;}
+.ov-name{font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ov-sub{font-size:10.5px;color:var(--muted);}
+.ov-close{padding:0 7px;line-height:1.45;font-size:15px;}
+.ov-def{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px;padding:7px 8px;border:1px solid #dae4f5;border-radius:8px;background:#eef3fb;}
+.ov-def-info{min-width:0;}
+.ov-def-name{font-size:12px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ov-def-meta{font-size:10.5px;color:var(--muted);}
+.ov-def button{flex:0 0 auto;}
+.ov-section{font-size:10.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:2px 0 7px;}
 #status{padding:0 16px 14px;}
 .statbar{height:6px;border-radius:3px;background:#dde5ef;overflow:hidden;margin-bottom:9px;}
 .statbar .fill{height:100%;background:var(--accent);border-radius:3px;transition:width .18s;}
@@ -91,6 +120,7 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0;}
 @media (max-width:900px){
   #app{grid-template-columns:1fr;grid-template-rows:auto 1fr;}
   #side{max-height:46vh;}
+  #editor{top:auto;bottom:10px;left:10px;right:10px;width:auto;max-height:55%;}
 }
 </style>
 </head>
@@ -154,20 +184,17 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0;}
       <label class="check"><input id="cin" type="checkbox" checked> Cable space must stay inside drawer</label>
     </section>
 
-    <section class="card">
-      <h2>Device library</h2>
+    <section class="card library">
+      <h2><span>Device library <span class="tag">shared</span></span><button class="mini primary" id="addDefBtn" title="New shared device definition">+ New</button></h2>
       <div id="catalog"></div>
-      <p class="hint">Shared definitions — one definition can have several instances here or in other layouts.</p>
+      <div id="defEditor"></div>
+      <p class="hint">Shared physical definitions across all layouts. Select a definition to edit its name, size and cables here; use <b>+ Place</b> to add an instance to this layout.</p>
     </section>
 
-    <section class="card">
-      <h2>Devices in this layout <button class="mini primary" id="addBtn">+ Add</button></h2>
+    <section class="card placed">
+      <h2><span>Placed devices <span class="tag">this layout</span></span></h2>
       <div id="list"></div>
-    </section>
-
-    <section class="card">
-      <h2>Selected device</h2>
-      <div id="editor"></div>
+      <p class="hint">Instances placed in this layout. Select one here or on the plan to edit its placement and stacking in the floating panel over the plan.</p>
     </section>
 
     <section class="card">
@@ -193,7 +220,10 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0;}
 
   <main>
     <div id="banner"></div>
-    <div id="stage"><svg id="plan" xmlns="http://www.w3.org/2000/svg"></svg></div>
+    <div id="stage">
+      <svg id="plan" xmlns="http://www.w3.org/2000/svg"></svg>
+      <aside id="editor" aria-label="Selected placed device"></aside>
+    </div>
     <div id="status"></div>
   </main>
 </div>
@@ -216,6 +246,7 @@ const state = {
   catalog: {},          // shared device definitions, keyed by definition id ("d1", "d2", ...)
   devices: [],          // active layout instances, composed with their definition's physical fields
   selId: null,          // selected instance id
+  selDefId: null,       // definition id open in the library editor (UI-only, not persisted)
   nextId: 1,            // next instance id suffix (per layout)
   nextDefId: 1,         // next device-definition id suffix (library-wide)
   snap: 5,
@@ -1525,7 +1556,7 @@ function renderList() {
   const list = $('list');
   list.innerHTML = '';
   if (!state.devices.length) {
-    list.innerHTML = '<p class="hint">No devices yet — click <b>+ Add</b>.</p>';
+    list.innerHTML = '<p class="hint">No placed devices yet — select a definition in the Device library and click <b>+ Place</b>.</p>';
     return;
   }
   for (const entry of forestRows()) {
@@ -1546,31 +1577,81 @@ function renderList() {
   }
 }
 
-function syncList() {
-  renderList();
-}
-
 function renderCatalog() {
   const el = $('catalog');
   if (!el) return;
+  if (state.selDefId && !state.catalog[state.selDefId]) state.selDefId = null;
   const ids = Object.keys(state.catalog).sort((a, b) =>
     state.catalog[a].name.localeCompare(state.catalog[b].name) || a.localeCompare(b));
   if (!ids.length) {
-    el.innerHTML = '<p class="hint" style="margin:0">No device definitions yet — click <b>+ Add</b> in the layout devices list.</p>';
+    el.innerHTML = '<p class="hint" style="margin:0">No shared definitions yet — click <b>+ New</b>.</p>';
     return;
   }
   el.innerHTML = ids.map(id => {
     const d = state.catalog[id];
     const n = defUsage(id);
-    return '<div class="def-row" data-def="' + esc(id) + '">' +
-      '<div><div class="def-name">' + esc(d.name) + '</div>' +
-      '<div class="def-meta">' + d.w + '×' + d.d + '×' + d.h + ' · ' +
-        (n ? n + ' instance' + (n > 1 ? 's' : '') : 'unused') + '</div></div>' +
+    return '<div class="def-row' + (id === state.selDefId ? ' sel' : '') + '">' +
+      '<button class="def-select" data-act="selectdef" data-def="' + esc(id) + '" aria-pressed="' + (id === state.selDefId ? 'true' : 'false') + '">' +
+        '<span class="def-name">' + esc(d.name) + '</span>' +
+        '<span class="def-meta">' + d.w + '×' + d.d + '×' + d.h + ' · ' +
+          (n ? n + ' instance' + (n > 1 ? 's' : '') : 'unused') + '</span>' +
+      '</button>' +
       '<div class="def-actions">' +
-        '<button class="mini primary" data-act="place" data-def="' + esc(id) + '" title="Place another instance in this layout">+ Place</button>' +
+        '<button class="mini primary" data-act="place" data-def="' + esc(id) + '" title="Place an instance in this layout">+ Place</button>' +
         '<button class="mini danger" data-act="deldef" data-def="' + esc(id) + '" title="Delete this definition from all layouts">×</button>' +
       '</div></div>';
   }).join('');
+}
+
+function cableRowsHtml(cables) {
+  let html = '';
+  for (let i = 0; i < 2; i++) {
+    const c = cables[i] || { side: 'none', depth: 0 };
+    html +=
+      '<div class="cable">' +
+        '<span class="cnum">Cable ' + (i + 1) + '</span>' +
+        '<select data-c="' + i + '" data-k="side">' +
+          SIDES.map(s => '<option value="' + s + '"' + (c.side === s ? ' selected' : '') + '>' +
+            (s === 'none' ? '— none —' : s) + '</option>').join('') +
+        '</select>' +
+        '<input type="number" min="0" step="5" data-c="' + i + '" data-k="depth" value="' + (c.depth || 0) + '"' +
+          (c.side === 'none' ? ' disabled' : '') + '>' +
+        '<span class="unit">mm</span>' +
+      '</div>';
+  }
+  return html;
+}
+
+function renderDefinitionEditor() {
+  const el = $('defEditor');
+  if (!el) return;
+  if (state.selDefId && !state.catalog[state.selDefId]) state.selDefId = null;
+  const def = state.selDefId ? state.catalog[state.selDefId] : null;
+  if (!def) {
+    el.innerHTML = '<p class="hint" style="margin:10px 0 0">Select a definition above to edit its shared name, dimensions and cable space. These edits apply to every placed instance in every layout.</p>';
+    return;
+  }
+  const n = defUsage(def.id);
+  const usage = n
+    ? 'Used by <b>' + n + '</b> placed instance' + (n > 1 ? 's' : '') + ' across your layouts.'
+    : '<b>Not placed</b> in any layout yet.';
+  el.innerHTML =
+    '<div class="def-editor">' +
+      '<div class="def-editor-head"><span>Definition editor</span><span>' + esc(def.id) + '</span></div>' +
+      '<p class="def-usage" id="defUsage">' + usage + '</p>' +
+      '<div class="field"><label>Name</label><input type="text" data-k="name" value="' + esc(def.name) + '"></div>' +
+      '<div class="grid3">' +
+        '<div class="field"><label>Width</label><input type="number" min="1" step="1" data-k="w" value="' + def.w + '"></div>' +
+        '<div class="field"><label>Depth</label><input type="number" min="1" step="1" data-k="d" value="' + def.d + '"></div>' +
+        '<div class="field"><label>Height</label><input type="number" min="1" step="1" data-k="h" value="' + def.h + '"></div>' +
+      '</div>' +
+      '<div class="field" style="margin-bottom:2px;margin-top:8px"><label>Cable space needed (up to 2 sides)</label></div>' +
+      cableRowsHtml(def.cables) +
+      '<div class="btns2">' +
+        '<button class="primary" data-act="place">+ Place in layout</button>' +
+        '<button class="danger" data-act="deldef">Delete definition</button>' +
+      '</div>' +
+    '</div>';
 }
 
 function elevText(dev) {
@@ -1600,62 +1681,45 @@ function hostOptionHtml(dev) {
       esc(d.name) + ' (' + d.w + '×' + d.d + ') — height ' + d.h + '</option>').join('');
 }
 
-function syncEditorSupport(dev) {
-  const sel = $('editor') && $('editor').querySelector('select[data-k="below"]');
-  if (sel) sel.innerHTML = hostOptionHtml(dev);
-  const ev = $('elevInfo');
-  if (ev) ev.innerHTML = elevText(dev);
-}
-
 function renderEditor() {
   const el = $('editor');
+  if (!el) return;
   const dev = getDev(state.selId);
   if (!dev) {
-    el.innerHTML = '<p class="hint">Select a device in the list or on the plan to edit it.</p>';
+    el.innerHTML = '';
     return;
   }
 
+  const def = state.catalog[dev.defId];
   const usage = defUsage(dev.defId);
-  const sharedNote = '<p class="hint" style="margin:0 0 8px">Shared definition — ' +
-    'edits to name, size and cables apply to <b>' + usage + '</b> instance' + (usage === 1 ? '' : 's') +
-    ' across all layouts.</p>';
-
-  let cablesHtml = '';
-  for (let i = 0; i < 2; i++) {
-    const c = dev.cables[i] || { side: 'none', depth: 0 };
-    cablesHtml +=
-      '<div class="cable">' +
-        '<span class="cnum">Cable ' + (i + 1) + '</span>' +
-        '<select data-c="' + i + '" data-k="side">' +
-          SIDES.map(s => '<option value="' + s + '"' + (c.side === s ? ' selected' : '') + '>' +
-            (s === 'none' ? '— none —' : s) + '</option>').join('') +
-        '</select>' +
-        '<input type="number" min="0" step="5" data-c="' + i + '" data-k="depth" value="' + (c.depth || 0) + '"' +
-          (c.side === 'none' ? ' disabled' : '') + '>' +
-        '<span class="unit">mm</span>' +
-      '</div>';
-  }
-
   const noticeHtml = (editorNotice && editorNotice.devId === dev.id)
     ? '<div class="elev" id="editorNotice" style="color:#b3271c;background:#fdeceb;border-color:#f6c7c3">' +
       esc(editorNotice.text) + '</div>'
     : '';
 
   el.innerHTML =
-    sharedNote +
-    '<div class="field"><label>Name</label><input type="text" data-k="name" value="' + esc(dev.name) + '"></div>' +
-    '<div class="grid3">' +
-      '<div class="field"><label>Width</label><input type="number" min="1" step="1" data-k="w" value="' + dev.w + '"></div>' +
-      '<div class="field"><label>Depth</label><input type="number" min="1" step="1" data-k="d" value="' + dev.d + '"></div>' +
-      '<div class="field"><label>Height</label><input type="number" min="1" step="1" data-k="h" value="' + dev.h + '"></div>' +
+    '<div class="ov-head">' +
+      '<span class="dot" style="background:' + PALETTE[dev.ci % PALETTE.length] + '"></span>' +
+      '<div class="ov-title">' +
+        '<div class="ov-name">' + esc(dev.name) + '</div>' +
+        '<div class="ov-sub">Placed instance · this layout</div>' +
+      '</div>' +
+      '<button class="mini ov-close" data-act="close" title="Close (deselect)">×</button>' +
     '</div>' +
+    '<div class="ov-def">' +
+      '<div class="ov-def-info">' +
+        '<div class="ov-def-name">Shared definition: ' + esc(def ? def.name : dev.name) + '</div>' +
+        '<div class="ov-def-meta">' + dev.w + '×' + dev.d + '×' + dev.h + ' mm · ' +
+          usage + ' instance' + (usage === 1 ? '' : 's') + ' across layouts</div>' +
+      '</div>' +
+      '<button class="mini" data-act="editdef" data-def="' + esc(dev.defId) + '">Edit</button>' +
+    '</div>' +
+    '<div class="ov-section">Placement &amp; stacking</div>' +
     '<div class="field"><label>Sits on top of (move onto host)</label>' +
       '<select data-k="below">' + hostOptionHtml(dev) + '</select></div>' +
     '<div class="elev" id="elevInfo">' + elevText(dev) + '</div>' +
     noticeHtml +
-    '<div class="field" style="margin-bottom:2px;margin-top:10px"><label>Cable space needed (up to 2 sides)</label></div>' +
-    cablesHtml +
-    '<div class="btns">' +
+    '<div class="btns" style="margin-top:10px">' +
       '<button data-act="rot">↻ Rotate</button>' +
       '<button data-act="dup">Duplicate</button>' +
       '<button data-act="del" class="danger">Delete</button>' +
@@ -1750,6 +1814,7 @@ function updateStats() {
 
 function refreshAll() {
   renderCatalog();
+  renderDefinitionEditor();
   renderList();
   renderEditor();
   drawCanvas();
@@ -1850,29 +1915,20 @@ function sendSubtreeToFloor(dev) {
   return !parentOf(dev);
 }
 
-function addDevice(def) {
-  const n = state.devices.length;
-  const raw = Object.assign({
-    name: 'Device ' + (n + 1),
+function addDefinition() {
+  const names = new Set(Object.values(state.catalog).map(d => d.name));
+  let n = Object.keys(state.catalog).length + 1;
+  while (names.has('Device ' + n)) n++;
+  const definition = newDefinition({
+    name: 'Device ' + n,
     w: 120, d: 80, h: 30,
     cables: [{ side: 'back', depth: 30 }, { side: 'none', depth: 0 }]
-  }, def || {});
-  const definition = newDefinition(raw);
-  const dev = materializeInstance({
-    id: allocInstanceId(),
-    defId: definition.id,
-    x: 0, y: 0, rot: 0,
-    ci: n % PALETTE.length,
-    rank: nextRank()
-  }, state.catalog);
-
-  state.devices.push(dev);
-  const spot = findFreeSpot(dev);
-  dev.x = spot.x; dev.y = spot.y; dev.rot = spot.rot || 0;
-
-  state.selId = dev.id;
+  });
+  state.selDefId = definition.id;
   refreshAll();
-  return dev;
+  const inp = $('defEditor') && $('defEditor').querySelector('input[data-k="name"]');
+  if (inp) { inp.focus(); inp.select(); }
+  return definition;
 }
 
 /* place another instance of an existing shared definition in the current layout */
@@ -1963,6 +2019,11 @@ function deleteDefinition(defId) {
     removeDefinitionFromLayout(state.layouts[name], defId);
   }
   delete state.catalog[defId];
+  if (state.selDefId === defId) {
+    const remaining = Object.keys(state.catalog).sort((a, b) =>
+      state.catalog[a].name.localeCompare(state.catalog[b].name) || a.localeCompare(b));
+    state.selDefId = remaining.length ? remaining[0] : null;
+  }
   if (!getDev(state.selId)) state.selId = state.devices.length ? state.devices[0].id : null;
   writeStore();
   refreshAll();
@@ -2094,32 +2155,20 @@ function bindDrawerControls() {
 }
 
 /* ============================== editor events ============================== */
-function bindEditor() {
-  const el = $('editor');
+function selectDefinition(id) {
+  if (!state.catalog[id]) return;
+  state.selDefId = id;
+  renderCatalog();
+  renderDefinitionEditor();
+}
+
+function bindDefinitionEditor() {
+  const el = $('defEditor');
+  if (!el) return;
 
   el.addEventListener('input', function (e) {
     const t = e.target;
-    const dev = getDev(state.selId);
-    if (!dev) return;
-
-    if (t.dataset.k === 'below') {
-      editorNotice = null;
-      if (t.value) {
-        const host = getDev(t.value);
-        if (!host || !fitSubtreeOnHost(dev, host)) {
-          editorNotice = { devId: dev.id, text: host
-            ? 'No free interior spot on "' + host.name + '" for "' + dev.name + '" — keeping its current position.'
-            : 'That host is no longer available — keeping the current position.' };
-        }
-      } else if (!sendSubtreeToFloor(dev)) {
-        editorNotice = { devId: dev.id, text: 'No free floor spot for "' + dev.name + '" — keeping it where it is.' };
-      }
-      refreshAll();
-      return;
-    }
-    editorNotice = null;
-
-    const def = state.catalog[dev.defId];
+    const def = state.selDefId ? state.catalog[state.selDefId] : null;
     if (!def) return;
     let defChanged = false;
 
@@ -2152,7 +2201,7 @@ function bindEditor() {
       syncDefToActive(def.id);
       renderCatalog();
       renderList();
-      syncEditorSupport(dev);
+      renderEditor();
     }
     drawCanvas();
     renderBanner();
@@ -2162,11 +2211,50 @@ function bindEditor() {
   el.addEventListener('click', function (e) {
     const b = e.target.closest('button[data-act]');
     if (!b) return;
+    const defId = state.selDefId;
+    if (!defId) return;
+    if (b.dataset.act === 'place') placeInstance(defId);
+    else if (b.dataset.act === 'deldef') deleteDefinition(defId);
+  });
+}
+
+function bindEditor() {
+  const el = $('editor');
+
+  el.addEventListener('input', function (e) {
+    const t = e.target;
+    if (t.dataset.k !== 'below') return;
     const dev = getDev(state.selId);
     if (!dev) return;
-    const act = b.dataset.act;
+
     editorNotice = null;
-    if (act === 'rot') { rotateSubtree(dev); refreshAll(); }
+    if (t.value) {
+      const host = getDev(t.value);
+      if (!host || !fitSubtreeOnHost(dev, host)) {
+        editorNotice = { devId: dev.id, text: host
+          ? 'No free interior spot on "' + host.name + '" for "' + dev.name + '" — keeping its current position.'
+          : 'That host is no longer available — keeping the current position.' };
+      }
+    } else if (!sendSubtreeToFloor(dev)) {
+      editorNotice = { devId: dev.id, text: 'No free floor spot for "' + dev.name + '" — keeping it where it is.' };
+    }
+    refreshAll();
+  });
+
+  el.addEventListener('click', function (e) {
+    const b = e.target.closest('button[data-act]');
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act === 'close') { select(null); return; }
+    const dev = getDev(state.selId);
+    if (!dev) return;
+    editorNotice = null;
+    if (act === 'editdef') {
+      selectDefinition(b.dataset.def);
+      const de = $('defEditor');
+      if (de && de.scrollIntoView) de.scrollIntoView({ block: 'nearest' });
+    }
+    else if (act === 'rot') { rotateSubtree(dev); refreshAll(); }
     else if (act === 'dup') { duplicateDevice(dev); }
     else if (act === 'del') { deleteDevice(dev); }
     else if (act === 'back') { sendRank(dev, -1); refreshAll(); }
@@ -2305,6 +2393,7 @@ function bindKeys() {
 function init() {
   buildPresetSelect();
   bindDrawerControls();
+  bindDefinitionEditor();
   bindEditor();
   bindCanvas();
   bindKeys();
@@ -2322,11 +2411,15 @@ function init() {
   $('catalog').addEventListener('click', function (e) {
     const b = e.target.closest('button[data-act]');
     if (!b) return;
-    if (b.dataset.act === 'place') placeInstance(b.dataset.def);
+    if (b.dataset.act === 'selectdef') selectDefinition(b.dataset.def);
+    else if (b.dataset.act === 'place') {
+      if (state.catalog[b.dataset.def]) state.selDefId = b.dataset.def;
+      placeInstance(b.dataset.def);
+    }
     else if (b.dataset.act === 'deldef') deleteDefinition(b.dataset.def);
   });
 
-  $('addBtn').addEventListener('click', function () { addDevice(); });
+  $('addDefBtn').addEventListener('click', function () { addDefinition(); });
   $('autoBtn').addEventListener('click', autoArrange);
   $('stackBtn').addEventListener('click', autoStack);
   $('sampleBtn').addEventListener('click', loadSample);
