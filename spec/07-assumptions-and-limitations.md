@@ -82,43 +82,55 @@ The model has no bracket geometry. The consequences are policy decisions, not me
   representable — widen the host or the child.
 - Strength is assumed sufficient for whatever you place on top.
 
-### A15 — Elevation is derived only from the layout's `stacks` map, `h` and `gap`
-You cannot say "this device floats at 20 mm with no support". Every non-root instance is at exactly
-`parent.z + parent.h + gap`. Because stacking lives in the layout, the same definition can be on the
-floor in one layout and elevated in another.
+### A15 — Elevation is derived from geometry, `rank`, `h` and `gap`
+You cannot say "this device floats at 20 mm with no support". Every non-root instance sits at
+exactly `parent.z + parent.h + gap`, where the parent is the smallest enclosing footprint in the
+runtime support forest. There is no persisted stack map; moving, resizing or rotating changes
+support immediately. The same definition can be on the floor in one layout and elevated in another.
 
-### A16 — Supports are trees, not lattices
-Each instance has at most one host entry in the layout's `stacks` map. An instance cannot bridge two
-hosts. A host may have several children (nothing in the model forbids it), but **auto-stack only
-ever creates one**. A definition may have several instances, in one layout or across layouts.
+### A16 — Supports are forests, not lattices; multiple children are allowed
+Each instance has at most one direct host — the smallest footprint that fully contains it
+(edge-touching allowed with `EPS`). Equal footprints are resolved deterministically by persisted
+`rank` (lower rank below, higher rank on top), then id/order, and the whole forest is computed in a
+bottom-first total order so it is always acyclic. An instance cannot bridge two hosts. A host may
+have several non-overlapping children; overlapping children share the same band and produce the
+normal overlap error. A definition may have several instances, in one layout or across layouts.
 
-### A17 — Overhang is always an error
-A child whose footprint escapes its host's footprint is rejected outright, even by a millimetre.
-This encodes the assumption that brackets clip onto the host's own outline.
+### A17 — Partial overlap is not support; there is no overhang state
+Because support requires full containment, a device that extends outside another device's footprint
+simply does not sit on it. If both are then floor-level and overlap, `E-OVERLAP` reports the normal
+error. The old `E-OVERHANG` error is gone: overhanging supported children cannot exist. Brackets are
+still assumed to clip inside the host's footprint (A14), which is now enforced by definition rather
+than validated afterwards.
 
-### A18 — Deleting a host instance re-parents its children
-Children move to the deleted instance's host (or the floor) within the layout's `stacks` map and
-keep their `(x, y)`. Their elevation therefore drops, and they may end up overlapping something —
-`analyze()` will report it. Definitions are not deleted when an instance is deleted; deleting a
-definition from the Device library removes all its instances across all layouts after confirmation.
+### A18 — Deleting a host re-parents children by geometry
+When an instance is removed (or a definition deletion removes its instances), the support forest is
+re-derived. Children contained by a surviving enclosing device re-parent to the new smallest
+enclosing host (possibly skipping a deleted middle layer), otherwise they fall to `z = 0` at their
+current `(x, y)` and may surface as overlapping floor devices. Definitions are not deleted when an
+instance is deleted; deleting a definition from the Device library removes all its instances across
+all layouts after confirmation.
 
 ---
 
 ## 4. Algorithmic limitations
 
 ### A19 — Auto-arrange is a bottom-left heuristic
-It places items in descending size order using edge-contact candidate coordinates. It does not
-search the space exhaustively and can be beaten by hand. It never changes the layout's `stacks`
-map, and it **cannot repair a layout that is too tall** — height is not part of its objective
-function.
+It places composite stack items in descending size order using edge-contact candidate coordinates.
+It does not search the space exhaustively and can be beaten by hand. It never creates or removes
+geometric stack membership (items move rigidly and root boxes do not overlap), and it **cannot
+repair a layout that is too tall** — height is not part of its objective function.
 
 ### A20 — Auto-stack is greedy and blind to cables
-First-fit by area, one child per host, no cable-zone check, no notion of access or weight. Treat
-its output as a starting point and read the verdict banner.
+First-fit by footprint area, moving floor subtrees into larger hosts when footprint and height allow.
+It can place multiple non-overlapping direct children per host and ignores cable zones, access and
+weight. Treat its output as a starting point and read the verdict banner.
 
 ### A21 — No undo/redo
 Every action is immediate and final. `Clear devices`, `Unstack all` and `Delete` are irreversible
 except by re-importing an export. There is no confirmation on `Clear devices` or `Unstack all`.
+`Unstack all` relocates elevated instances one by one to free floor spots; in a fully packed drawer
+its last-resort pass may have to allow overlaps, which `analyze()` then reports.
 
 ### A22 — The floor-usage percentage is sampled
 A 4 mm grid is used for the union of all footprints and cable zones. Expect roughly ±1 %
@@ -177,16 +189,16 @@ device 100 m wide. There is no file size limit.
 |---|---|---|---|
 | 1 | Two cable slots on the same side | Duplicate zone, never reported, double-counted in stats | Use different sides, or delete one slot |
 | 2 | Stacking dropdown lists hosts by name only | Two identically named instances are indistinguishable | Rename the definition or use layout placement to tell them apart |
-| 3 | Auto-stack gives each host only one child | Two small devices cannot both sit on the same host | Set "sits on top of" manually |
-| 3a | Editing a shared definition changes every instance in every layout | A layout cannot have a one-off size override for the same definition | Use two definitions if dimensions must diverge |
-| 3b | Deleting a definition removes all its instances | Layouts referencing it lose those placements | Remove only unwanted instances, or export first |
+| 3 | Identical footprints stack automatically by `rank` | Two devices at exactly the same footprint always stack; there is no “ignore” flag. Auto-stack skips equal-area hosts, so identical-footprint stacking is manual | Use Send to back / Bring to top to control direction, or move one device |
+| 3a | Editing a shared definition changes every instance in every layout | A layout cannot have a one-off size override for the same definition; resizing can change derived stacking | Use two definitions if dimensions must diverge |
+| 3b | Deleting a definition removes all its instances | Layouts referencing it lose those placements and geometric children re-parent/fall | Remove only unwanted instances, or export first |
 | 4 | Auto-arrange ignores height | A too-tall stack is still packed | Read the banner; reduce `h` or `gap` |
-| 5 | `Clear devices` and `Unstack all` have no confirmation | Instant, irreversible | Export first |
+| 5 | `Clear devices` and `Unstack all` have no confirmation | Instant, irreversible; Unstack all may pack floor overlaps if the drawer is full | Export first |
 | 6 | Very small devices show no name | Pure colour on the plan | Zoom the window, or read the list |
 | 7 | No `aria-live` on the banner | Screen readers do not announce the verdict | Re-read the region |
-| 8 | Legacy `v1` single-layout data is always named `My layout` | Migrated layout has a generic name | Rename it |
+| 8 | Legacy v1–v3 data has old `below` links ignored and v4 `stacks` ignored | A legacy layout that relied on an overhanging/non-contained link becomes floor-level and may show floor overlap errors | Move the child inside the intended host or leave it on the floor |
 | 9 | `drawer.h` and `gap` share one input row | A typo in `gap` (e.g. 10 → 100) silently kills every stack | Watch the max-height stat |
-| 10 | Instance list order determines draw order among equal elevations | Two overlapping floor instances draw in list order | Select and cycle through the stack |
+| 10 | Instance list order determines draw order among equal elevations | Two overlapping floor instances draw in list order; list rows follow support-forest hierarchy with layout order as tie-break | Select and cycle through the stack; use Send to back / Bring to top for identical footprints |
 
 ---
 
@@ -200,17 +212,26 @@ Useful as a regression checklist when changing the model:
 | T2 | Same, device `h = 70` | `E-HEIGHT-FLAT` |
 | T3 | Two floor devices, footprints overlapping | `E-OVERLAP` on both |
 | T4 | Two floor devices, footprints touching | OK |
-| T5 | 30 mm host, 15 mm child instance, `gap = 10` → top 55 mm in a 69 mm drawer | OK, child drawn hatched with `↑40`; `stacks` entry exists only in that layout |
-| T6 | 50 mm host, 15 mm child, `gap = 10` → top 75 mm | `E-HEIGHT-STACKED` quoting 75 / 69 |
-| T7 | Child wider than host, same depth | `E-OVERHANG` |
+| T5 | 30 mm host, 15 mm child instance positioned fully inside it, `gap = 10` → top 55 mm in a 69 mm drawer | OK, child derived-stacked, drawn hatched with `↑40`; no stored map needed |
+| T6 | 50 mm host, 15 mm child inside it, `gap = 10` → top 75 mm | `E-HEIGHT-STACKED` quoting 75 / 69 |
+| T7 | Child wider than host, positioned partially overlapping it | No host relation; both floor, `E-OVERLAP` (no `E-OVERHANG`) |
 | T8 | `gap` raised from 10 to 30 with a two-high stack | Height error appears; elevation readout updates live |
 | T9 | Floor device 25 mm tall under a device at `z = 40` whose cable crosses it | OK (bands disjoint) |
 | T10 | Two floor devices with overlapping cable zones | Warning only |
 | T11 | Cable zone extending past the drawer edge, `constrainInside = true` | `E-CABLE-OUT`; set to false → becomes a warning |
-| T12 | Hosting an instance on its own descendant via the dropdown | Impossible — those options are filtered out |
-| T13 | Import a v2 export | Loads and migrates; definitions hoisted, `gap` defaults to 10, instances on floor |
+| T12 | Hosting an instance on its own descendant via the dropdown | Impossible — options are filtered and geometry cannot create a cycle |
+| T13 | Import a v2/v3 export or v4 fixture with stale stack links | Loads/migrates; definitions hoisted/shared, geometry re-derives support, valid contained stacks survive, stale/overhanging links vanish |
 | T14 | Import a library with a clashing name, choose Cancel | Both kept; newcomer renamed `… 2` |
 | T15 | Delete the only layout | Refused with an alert |
-| T16 | Rotate a two-high stack | Whole stack turns rigidly, elevation unchanged |
-| T17 | Place two instances of one definition, edit its height on one instance | Both instances in all layouts show the new height |
-| T18 | Duplicate a layout, unstack one copy | The other layout's `stacks` map is unchanged |
+| T16 | Rotate a stacked host's subtree | Whole subtree turns rigidly if it still fits; elevation unchanged while containment holds. Rotating a child out of its host makes it floor-level |
+| T17 | Place two instances of one definition, edit its height on one instance | Both instances in all layouts show the new height; support/elevation re-derived |
+| T18 | Duplicate a layout, unstack one copy | Other layout's placements/ranks unchanged; geometry-derived stacks are independent |
+| T19 | Drag a stacked child fully off its host | Immediately floor-level (`z = 0`), no hatch/badge; dragging it back fully inside restores derived stacking |
+| T20 | Two identical footprints with ranks 0 and 1 | Higher rank sits on top; Bring to top / Send to back swaps which device is elevated |
+| T21 | One host with two non-overlapping contained children | Both derived children at `z = host.h + gap`, both hatched; `Stacked 2` in stats/banner |
+| T22 | Drag a floor device fully inside a host | Becomes derived child; partial overlap instead shows `E-OVERLAP` |
+| T23 | Nudge or drag a child from a mid host to another larger enclosing device | Re-parents to the new smallest enclosing host; elevation drops to that host's top + gap |
+| T24 | Add / Place / Duplicate on a layout with a large host | New instance is placed by `findFreeSpot` on the floor, not accidentally stacked |
+| T25 | `Auto-stack` on non-overlapping floor devices | Physically nests small subtrees into larger hosts (multiple children where fit) and packs; `Auto-arrange` keeps derived stacks |
+| T26 | `Unstack all` on a stacked layout with room | Elevated instances move onto free floor spots; `Stacked 0`, elevations 0 |
+| T27 | Export/import and auto-save reload | Schema v5 contains `rank` and no `stacks`; reload/import derive the same support forest from geometry |

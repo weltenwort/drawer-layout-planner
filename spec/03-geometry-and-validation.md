@@ -23,6 +23,39 @@ for each member:  (dx, dy) = its centre − c
    new centre = (c.x − dy, c.y + dx)      // +90° clockwise in screen coordinates
 ```
 
+### 1.1 Derived support forest
+
+Stacking is derived from footprints, never from a stored map. For rectangles `A` and `B`:
+
+```js
+containedIn(A, B) =
+    A.x >= B.x - EPS && A.y >= B.y - EPS
+ && A.x + A.w <= B.x + B.w + EPS
+ && A.y + A.h <= B.y + B.h + EPS
+```
+
+- **Support rule:** instance `C` sits on instance `H` when `containedIn(footprint(C), footprint(H))`.
+  Edge-touching is allowed (same `EPS = 0.02 mm` as overlap).
+- **Direct host:** among enclosing footprints, the smallest footprint wins. If two enclosing
+  footprints have equal area, the deterministic tie-break is width, then height, then the
+  closest-below instance in the bottom-first total order.
+- **Acyclicity:** all instances are sorted bottom-first: larger footprint area first, then larger
+  width, larger height, lower `rank`, then id/index. Each instance only looks for a host among
+  instances earlier in that order. A host therefore always precedes its child, making cycles
+  impossible.
+- **Identical footprints:** the first instances in that order sit lower. For same-size footprints the
+  stored `rank` is the user-facing control: lower `rank` sits below (host); higher `rank` sits on
+  top. “Bring to top” / “Send to back” change `rank`.
+- **Partial overlap is not support:** if `C` extends past any edge of `H`, it has no host relation
+  with `H`; both are floor-level (unless another device encloses one) and their overlapping bands
+  trigger the normal `E-OVERLAP` rule.
+- **Multiple children:** a host may directly support several children as long as their footprints
+  do not cause a same-band overlap. Siblings sit at the same elevation and must not overlap each
+  other.
+- **No overhang state:** because containment defines support, a supported child is always inside its
+  host's footprint. There is no `E-OVERHANG` error in the current model; moving a child out simply
+  removes the support link and re-derives its host (often the floor).
+
 ## 2. Cable zones
 
 A zone is a strip along one edge of the footprint, `depth` mm thick, spanning the **full edge
@@ -89,30 +122,23 @@ If bands do overlap, the pair is checked with the 2D rules in §5.
 
 ## 5. Rule catalogue
 
-`analyze()` runs four phases in this order and returns
+`analyze()` runs three phases in this order and returns
 `{ errors: string[], warns: string[], devErr: Map<id, count> }`.
 
 ### Phase 1 — per-device (iterates the active layout's `state.devices` composed-instance order)
 
 | ID | Condition | Severity | Message |
 |---|---|---|---|
-| `E-HEIGHT-STACKED` | `z + h > drawer.h` and `z > 0` | Error | `"NAME" tops out at T mm — the drawer is H mm (it sits at Z mm, h mm tall, G mm gap)` |
-| `E-HEIGHT-FLAT` | `z + h > drawer.h` and `z == 0` | Error | `"NAME" is h mm tall — drawer height is H mm` |
+| `E-HEIGHT-STACKED` | derived `z + h > drawer.h` and derived `z > 0` | Error | `"NAME" tops out at T mm — the drawer is H mm (it sits at Z mm, h mm tall, G mm gap)` |
+| `E-HEIGHT-FLAT` | derived `z + h > drawer.h` and derived `z == 0` | Error | `"NAME" is h mm tall — drawer height is H mm` |
 | `E-OUT` | footprint leaves the drawer floor | Error | `"NAME" sticks out of the drawer` |
 | `E-CABLE-OUT` | a cable zone leaves the floor, `constrainInside === true` | Error | `Cable space of "NAME" (side) extends past the drawer edge` |
 | `W-CABLE-OUT` | same, `constrainInside === false` | Warning | same text |
 
-### Phase 2 — support
+Height checks use the **derived** elevation from the geometry-derived support forest; no stored
+elevation is read.
 
-| ID | Condition | Severity | Message |
-|---|---|---|---|
-| `E-OVERHANG` | a child instance's footprint (the child key in the layout's `stacks` map) is not fully contained in its host instance's footprint | Error | `"CHILD" overhangs "HOST" — brackets below can only carry it inside that footprint` |
-
-Containment is tested with the same `EPS`, per edge. A child may be smaller than its host and may
-sit anywhere inside it; it may not extend past any of the four edges, because the brackets are
-printed to clip onto the host's own outline.
-
-### Phase 3 — pairwise, only where bands overlap
+### Phase 2 — pairwise, only where vertical bands overlap
 
 For every unordered pair `i < j`:
 
@@ -127,11 +153,15 @@ Cable space may freely overlap the **drawer floor** — only devices block cable
 cable zones sharing floor space is a warning, not an error: cables are flexible and can normally be
 dressed around each other, but you probably did not intend it.
 
-### Phase 4 — bookkeeping
+### Phase 3 — bookkeeping
 
 - `devErr` counts errors per device id; the renderer draws those devices with a red outline.
 - Warnings are de-duplicated by text; errors are not.
 - The banner shows the first **7** errors, then `… and N more`.
+
+There is deliberately no support-containment error phase: support exists only where containment
+holds. A child that escapes its host simply stops having that host; if it now overlaps another
+floor device, `E-OVERLAP` reports the real geometric conflict.
 
 ## 6. What is deliberately *not* validated
 
@@ -152,7 +182,7 @@ Computed on every change, independent of validation:
 | Devices (mm²) | `Σ dev.w × dev.d` — naive sum, counts each device once |
 | Cable space (mm²) | `Σ zone.w × zone.h` — see caveat in doc 07 |
 | Max height | `max over devices of (zOf(dev) + dev.h)` |
-| Stacked | Number of active instances with an entry as a child in the layout's `stacks` map |
+| Stacked | Number of active instances with a derived host (`parentOf(dev) !== null`) |
 | Floor (mm²) | `drawer.w × drawer.d` |
 
 The 4 mm sampling grid means the percentage is accurate to roughly ±1 % on small drawers and is

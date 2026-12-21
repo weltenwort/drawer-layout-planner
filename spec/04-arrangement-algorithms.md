@@ -7,7 +7,9 @@ replaces `analyze()` — the verdict banner is always the authority on whether t
 
 ## 1. Composite stack items
 
-Auto-arrange must move stacks as units, so a root is first converted into a `StackItem`:
+Auto-arrange must move stacks as units, so a root is first converted into a `StackItem`. Roots and
+descendants come from the geometry-derived support forest (`stackRoots()` / `descendants()`); no
+stored stack map is consulted.
 
 | Field | Meaning |
 |---|---|
@@ -61,58 +63,67 @@ Bottom-left packer over rigid stack items.
 7. **Apply.** Each member's absolute position and rotation are written back from the winning
    `itemAt` result.
 
-**Explicitly not considered:** drawer height, band overlaps, host overhang. Auto-arrange never
-creates or removes an entry in the layout's `stacks` map — if the incoming stacks were too tall,
-they stay too tall and `analyze()` will say so.
+**Explicitly not considered:** drawer height, band overlaps. Auto-arrange never moves a root into
+another root's footprint (packed item boxes do not overlap), and each composite item is moved rigidly,
+so containment-based stack membership is preserved. If a stack was already too tall, it stays too
+tall and `analyze()` will say so.
 
 ---
 
 ## 3. `auto-stack`
 
-Greedy nesting: small devices get pushed onto larger ones when both footprint and height allow.
+Greedy geometric nesting: small devices are physically moved onto larger ones when both footprint
+and height allow. Because stacking is derived from geometry, auto-stack positions the subtree inside
+the host's footprint; it never writes a stack map.
 
 ```
-order       = active instances sorted by footprint area, descending
-hasChild    = {}                       // one child per host, maximum
+order = active instances sorted by footprint area, descending
 for dev of order:
-    if stacks[dev.id] exists: skip    // already hosted
+    if parentOf(dev) exists: skip                 // already hosted
     for host of order:
-        if host == dev or hasChild[host]: continue
+        if host == dev: continue
         if area(host) <= area(dev): continue
-        if host is a descendant of dev: continue               // would create a cycle
+        if host is a descendant of dev: continue           // cycle guard
         if zOf(host) + host.h + gap + stackHeight(dev) > drawer.h: continue
-        for rot in (0, 90):
-            if footprint(dev, rot) fits inside footprint(host): accept
-        accepted host:
-            rotate dev's subtree if its rotation parity differs from the required rot
-            stacks[dev.id] = host.id
-            centerOnParent(dev)
-            hasChild[host] = true
+        for rot in [current rot, other 90° orientation]:
+            if footprint(dev, rot) fits inside footprint(host):
+                spot = findChildSpotInHost(dev, host, fw, fh)
+                if spot: accept host, target=(spot, rot); break
+        if accepted host: break
+    if host accepted:
+        rotate dev subtree if required rotation differs
+        translate dev subtree to target (keeping descendants rigidly attached)
 ```
+
+`findChildSpotInHost` keeps all direct children of a host non-overlapping: it tries the centred
+position first when free, then candidate edge-contact positions derived from the host and existing
+children's footprints. Touching siblings are allowed (same `EPS` semantics as everywhere else).
 
 Then `auto-arrange` runs so the newly nested stacks are repacked on the floor.
 
 Properties and limits:
 
-- **One child per host.** A second device cannot be stacked on the same host even if there is room
-  beside the first. Chains (A→B→C) are allowed; trees are not.
+- **Multiple children per host.** Unlike the old one-child-per-host heuristic, the packer places as
+  many non-overlapping direct children inside a host as fit using edge-contact candidates; if no
+  non-overlapping position exists, the next candidate host is tried.
 - **Area is the only ordering criterion.** Wiring, access and weight are ignored.
-- **Cable zones are ignored.** Auto-stack only tests footprint containment and the height budget.
-  Run it, then read the banner.
+- **Cable zones are ignored.** Auto-stack only tests footprint containment, sibling footprint
+  non-overlap and the height budget. Run it, then read the banner.
 - **Height check is exact:** `z(host) + host.h + gap + stackHeight(dev) ≤ drawer.h`, so a device
-  that already carries its own stack moves as a unit.
-- **Overhang is impossible by construction:** the child's footprint is containment-tested against
-  the host's footprint in both rotations.
-- Instances that already have a host (their id is a key in the layout's `stacks` map) are skipped
-  as candidates, so re-running auto-stack is largely idempotent: it only fills in hosts for
-  instances that are still on the floor. Anything that needs a *different* host must be
-  re-parented by hand in the editor.
+  that already carries its own derived stack moves as a unit.
+- **Geometry is the source of truth:** after moving, the support forest is re-derived. Because the
+  subtree is rotated/translated rigidly and placed inside the host, the host becomes its direct
+  host (unless another smaller containing device already occupies that exact placement).
+- Instances that already have a derived host are skipped, so re-running auto-stack is largely
+  idempotent: it only tries to host remaining floor instances. Anything needing a different host
+  can be positioned manually or via the editor's “Sits on top of” flow.
 
 ---
 
 ## 4. `findFreeSpot`
 
-Used when a device is added or duplicated. A brute-force scan on a **10 mm grid**:
+Used when a device is added, placed from the catalog or duplicated, and as a helper for floor
+relocation/unstacking. A brute-force scan (`scanSpot`) on a **10 mm grid**:
 
 ```
 for y = 0 … drawer.d step 10
@@ -121,12 +132,15 @@ for y = 0 … drawer.d step 10
       reject if footprint leaves the floor
       reject if any zone leaves the floor when constrainInside
       reject if footprint or any zone overlaps an existing device's footprint or zone
+      reject if mustBeFloor and another device footprint contains this footprint
       otherwise: return {x, y, rot}
 fallback: {0, 0, 0}
 ```
 
-It considers the floor plane only — height and stacking are irrelevant, and a new instance or
-placed definition is always created unstacked.
+For add/place/duplicate it considers the floor plane only, so the successful result does not overlap
+or sit inside any existing footprint — new instances are floor-level. Optional `excludeIds`, `rots`,
+`ignoreCables`, `allowOverlap` and finer steps are used by editor floor relocation and
+`Unstack all` to move subtrees or flatten stacks when tight layouts need a best-effort floor spot.
 
 ---
 
@@ -134,13 +148,15 @@ placed definition is always created unstacked.
 
 | Action | Effect |
 |---|---|
-| `Auto-arrange` button / `autoArrange()` | Repacks stacks; stack membership unchanged |
-| `Auto-stack` button | Creates layout-level `stacks` links, then repacks |
-| `Unstack all` | Clears the layout's `stacks` map — all instances fall to the floor at their current `(x, y)` |
-| `+ Add` | Creates a new definition plus an instance via `findFreeSpot`, unstacked |
-| `+ Place` | Places another instance of an existing definition via `findFreeSpot`, unstacked |
-| `Duplicate` | Places another instance of the same definition via `findFreeSpot`, unstacked |
-| `↻ Rotate` | Rotates the selected subtree in place, no repack |
+| `Auto-arrange` button / `autoArrange()` | Repacks derived stack roots as rigid items; containment-derived membership unchanged |
+| `Auto-stack` button | Physically moves floor subtrees into larger hosts (geometry-derived stacks), then repacks |
+| `Unstack all` | Flattens the derived forest: repeatedly moves elevated leaf instances onto free floor spots until none remain elevated (best effort if no floor space) |
+| `+ Add` | Creates a new definition plus a rank-topped instance via `findFreeSpot`, floor-level |
+| `+ Place` | Places another instance of an existing definition via `findFreeSpot`, floor-level |
+| `Duplicate` | Places another instance of the same definition via `findFreeSpot`, floor-level |
+| `↻ Rotate` | Rotates the selected derived subtree rigidly; re-derives support afterwards |
+| Editor `Sits on top of` | Host choice positions the subtree onto the host (avoiding existing children when possible); if no free interior spot exists or the chosen device would not become direct host, it is a no-op with an inline notice and the dropdown refreshes to the real host. Floor choice relocates it to a free floor spot, or no-ops with a notice if none exists |
+| `Send to back` / `Bring to top` | Adjusts persisted `rank`, changing tie-break order among identical footprints |
 
 None of these run validation on their own; they all finish with `refreshAll()`, which redraws and
 re-runs `analyze()`.

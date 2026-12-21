@@ -4,19 +4,20 @@
 
 | Key | Format | Status |
 |---|---|---|
-| `drawer-planner-v4` | library, schema 4 | **current**, written on every save |
-| `drawer-planner-v3` | library, schema 3 | read once for migration if v4 is absent |
-| `drawer-planner-v2` | library, schema 2 | read once for migration if v4 and v3 are absent |
-| `drawer-planner-v1` | single layout, schema 1 | read once for migration if v4, v3 and v2 are absent |
+| `drawer-planner-v5` | library, schema 5 | **current**, written on every save |
+| `drawer-planner-v4` | library, schema 4 | read once for migration if v5 is absent |
+| `drawer-planner-v3` | library, schema 3 | read once for migration if v5 and v4 are absent |
+| `drawer-planner-v2` | library, schema 2 | read once for migration if v5, v4 and v3 are absent |
+| `drawer-planner-v1` | single layout, schema 1 | read once for migration if all newer keys are absent |
 
 Migration is lazy: nothing is written until the first save after a successful load. A migrated
-library is re-saved in v4 shape on the next mutation.
+library is re-saved in v5 shape on the next mutation.
 
-### `drawer-planner-v4` value
+### `drawer-planner-v5` value
 
 ```json
 {
-  "v": 4,
+  "v": 5,
   "app": "drawer-planner",
   "currentLayout": "Sample devices",
   "nextDefId": 6,
@@ -28,9 +29,8 @@ library is re-saved in v4 shape on the next mutation.
     "Sample devices": {
       "drawer":  { "w": 600, "d": 300, "h": 69, "gap": 10, "constrainInside": true },
       "instances": [
-        { "id": "i1", "defId": "d1", "x": 0, "y": 0, "rot": 0, "ci": 0 }
+        { "id": "i1", "defId": "d1", "x": 0, "y": 0, "rot": 0, "ci": 0, "rank": 0 }
       ],
-      "stacks": {},
       "nextId": 2,
       "snap": 5,
       "updated": 1767261600000
@@ -40,9 +40,11 @@ library is re-saved in v4 shape on the next mutation.
 ```
 
 `updated` is a snapshot timestamp only; nothing reads it. `devices` is the shared definition
-catalog; layout entries store only placement instances (`id`, `defId`, `x`, `y`, `rot`, `ci`) and
-a `stacks` map of instance ids. There is no schema-version switch function — `normalizeLibrary()`
-handles both v4 and legacy shapes, defaulting/coercing fields and migrating old layouts.
+catalog; layout entries store only placement instances (`id`, `defId`, `x`, `y`, `rot`, `ci`,
+`rank`). There is **no persisted stack map** — support is derived from geometry and `rank` at
+runtime. There is no schema-version switch function — `normalizeLibrary()` handles v5, v4 and
+legacy shapes, defaulting/coercing fields, ignoring legacy `stacks`/`below` links, and migrating
+old layouts.
 
 ## 2. Save behaviour
 
@@ -60,12 +62,15 @@ handles both v4 and legacy shapes, defaulting/coercing fields and migrating old 
 
 ## 3. Load behaviour
 
-`loadStore()` tries, in order: v4 → v3 → v2 → v1.
+`loadStore()` tries, in order: v5 → v4 → v3 → v2 → v1.
 
-1. Parse; reject if `layouts` is missing/empty (v4/v3/v2) or if the object is not a layout (v1).
-2. `normalizeLibrary()` builds a normalized `{ devices, nextDefId, layouts }`. Legacy layouts
-   with a `devices[]` array are migrated per doc 02 §8: definitions are hoisted into the shared
-   catalog, placements become instances, and `below` pointers become layout `stacks` entries.
+1. Parse; reject if `layouts` is missing/empty (v5/v4/v3/v2) or if the object is not a layout (v1).
+2. `normalizeLibrary()` builds a normalized `{ devices, nextDefId, layouts }`. v4 `stacks` maps
+   are dropped and `rank` is filled in instance order; legacy layouts with a `devices[]` array are
+   migrated per doc 02 §8: definitions are hoisted into the shared catalog, placements become
+   instances, and old `below` pointers are ignored. In both cases geometry is re-derived:
+   valid containment stacks survive, while stale/overhanging links disappear or become normal
+   floor overlap errors.
 3. `currentLayout` = stored name if it still exists, else the first key.
 4. `adoptLayout()` copies the entry into the working `state` and composes active instances with
    their definitions; selects the first instance.
@@ -79,8 +84,8 @@ If all keys are absent or unusable, the app seeds the library with the built-in 
 | Operation | Semantics |
 |---|---|
 | **Open** | Flush current, adopt the target, refresh. A no-op if the name does not exist. |
-| **+ New** | Blank instance list and stacks, **same drawer dimensions and gap** as the current layout, snap preserved. Shares the existing device catalog. Name `New layout`, suffixed if taken. |
-| **Duplicate** | Deep copy of the current layout's drawer, placements, stacks and nextId. References the **same** device definitions rather than duplicating the catalog. Name `"<current> copy"`. |
+| **+ New** | Blank instance list, **same drawer dimensions and gap** as the current layout, snap preserved. Shares the existing device catalog. Name `New layout`, suffixed if taken. |
+| **Duplicate** | Deep copy of the current layout's drawer, placements and `nextId` (including per-instance `rank`). References the **same** device definitions rather than duplicating the catalog. Geometric stacks copy naturally because geometry is copied. Name `"<current> copy"`. |
 | **Rename** | Delete the old key, write under the new one. Empty input reverts. A taken name is suffixed rather than overwriting. |
 | **Delete** | Refused if it is the last layout (with an explanatory alert). Otherwise confirmed, then the first remaining layout is adopted. Definitions remain in the catalog until explicitly deleted there. |
 | **Load example** | Creates a *new* layout and adds its five definitions to the catalog, rather than replacing the current layout or catalog, so user work is never clobbered. |
@@ -93,8 +98,9 @@ by renaming, never by overwriting (except on an explicit import overwrite).
 ### Device definition deletion
 
 Deleting a definition from the Device library removes every instance that references it across all
-layouts (re-parenting any stacked children to a surviving host when possible) and then deletes the
-catalog entry. If any instances use it, a confirmation shows the usage count first.
+layouts; the derived support forest is then re-evaluated (children re-parent to another enclosing
+device or fall to the floor automatically). It then deletes the catalog entry. If any instances use
+it, a confirmation shows the usage count first.
 
 ## 5. Export
 
@@ -102,8 +108,8 @@ The **Export JSON** button downloads the whole library:
 
 - Filename: `drawer-layouts-YYYY-MM-DD.json`
 - Pretty-printed with 2-space indent, `application/json`
-- Includes the shared `devices` catalog, `nextDefId`, every layout (with placements and stacks),
-  plus `currentLayout`, `app`, `v: 4`, `exported`
+- Includes the shared `devices` catalog, `nextDefId`, every layout (placements and `rank`, no stack
+  map), plus `currentLayout`, `app`, `v: 5`, `exported`
 - Object URLs are revoked 2 s after the click
 
 Export is the only durable backup: clearing site data destroys the `localStorage` copy.
@@ -112,7 +118,7 @@ Export is the only durable backup: clearing site data destroys the `localStorage
 
 `normalizeImport()` accepts two shapes and normalizes/migrates them with `normalizeLibrary()`:
 
-1. **Library** — top-level `layouts` object (v4 with catalog, or legacy v1–v3) → normalized.
+1. **Library** — top-level `layouts` object (v5 with catalog, v4, or legacy v1–v3) → normalized.
 2. **Bare legacy layout** — top-level `drawer` + `devices` array → wrapped as a single layout
    named after the file (extension stripped) and migrated.
 
@@ -138,11 +144,14 @@ Merge algorithm:
 
 The file input's value is cleared afterwards so the same file can be re-imported in one session.
 
-Compatibility: v1–v3 exports import cleanly. Legacy devices are hoisted into shared definitions:
+Compatibility: v1–v4 exports import cleanly. Legacy devices are hoisted into shared definitions:
 copies with the same old id and identical physical fields share a definition, while diverged copies
-get separate definitions so existing layouts keep their current dimensions. Old `below` links become
-layout `stacks` entries; old `x/y/rot/ci` become instances. v1/v2 drawers have no `gap` → normalised
-to `10`.
+get separate definitions so existing layouts keep their current dimensions. Old `below` links and
+v4 `stacks` maps are **not** carried forward: old `x/y/rot/ci` become instances (with `rank` filled
+in order), and the geometry-derived support forest decides what is stacked. Valid containment stacks
+(including a v4 child fully inside its old host) therefore survive as stacks; stale/overhanging
+links disappear and may surface as normal floor overlap errors. v1/v2 drawers have no `gap` →
+normalised to `10`.
 
 ## 7. Data-loss risks
 

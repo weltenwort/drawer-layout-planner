@@ -70,29 +70,31 @@ The preset dropdown is a shortcut only. Editing any dimension field switches the
 |---|---|
 | **Drawer** | The usable interior box: width `w`, depth `d`, height `h`, plus the stack clearance `gap`. |
 | **Device definition** | The shared physical device: name, dimensions `(w, d, h)` and up to two cable slots. Stored once in the library catalog. |
-| **Instance** | One occurrence of a definition in a layout: reference to the definition, position `(x, y)`, rotation, colour. Multiple instances of one definition may exist. |
+| **Instance** | One occurrence of a definition in a layout: reference to the definition, position `(x, y)`, rotation, colour, and tie-break `rank`. Multiple instances of one definition may exist. |
 | **Footprint** | The instance's rectangle projected onto the drawer floor, *after* rotation. |
 | **Cable zone** | A strip of reserved floor space along one edge of a device's footprint, of width `depth`. |
 | **Cable depth** | How far the cable zone must stick out from that edge: plug + bend radius + slack, in mm. |
-| **Stack** | A chain of instances linked by the layout's `stacks` map. An instance with no host sits on the drawer floor. |
-| **Root** | An instance with no entry in the layout's `stacks` map — it rests on the drawer floor at `z = 0`. |
-| **Host / parent** | The instance named by another instance's entry in the layout's `stacks` map. |
-| **Child** | An instance whose `stacks` entry points at a given instance. |
+| **Support forest** | The runtime, geometry-derived parent/child relation: a child sits on its direct host when its footprint is fully contained in the host's footprint. Never persisted. |
+| **Stack** | A chain/tree of instances in the derived support forest. A root sits on the drawer floor; its descendants sit above it. |
+| **Root** | An instance with no derived host — it rests on the drawer floor at `z = 0`. |
+| **Host / parent** | The smallest-footprint instance whose footprint fully contains a given instance's footprint. |
+| **Child** | An instance whose direct derived host is a given instance. Multiple non-overlapping children per host are allowed. |
+| **Tie-break `rank`** | Persisted numeric ordering used when identical footprints stack on each other: lower rank sits lower (host); higher rank sits on top. “Send to back” / “Bring to top” adjust it. |
 | **Descendant** | Anything transitively above an instance (child, grandchild, …). |
 | **Elevation `z`** | Derived underside height above the drawer floor, in mm. Never stored. |
 | **Band** | The vertical interval `[z, z + h)` occupied by a device. |
 | **Gap / stack clearance** | Vertical distance inserted between a host's top face and its child's underside — bracket thickness plus ventilation. One global value per drawer. |
-| **Stack item** | The composite bounding box of a root plus all its descendants, used by auto-arrange. |
-| **Layout** | One named entry: a drawer, its placed instances, and its `stacks` relationships. |
+| **Stack item** | The composite bounding box of a root plus all its derived descendants, used by auto-arrange. |
+| **Layout** | One named entry: a drawer and its placed instances (positions, rotations, colours, ranks). Stacking relationships are derived from geometry, not stored. |
 | **Library** | The shared device-definition catalog plus the dictionary of named layouts, persisted as a whole. |
 
 ## 5. In scope
 
 - A shared catalog of device definitions, each with a bounding box and up to two cable clearance sides, reusable across layouts and multiple instances.
 - Axis-aligned instance placement with 90° rotations.
-- Per-layout stacking: arbitrary depth (device on device on device…), with a global vertical gap.
+- Per-layout stacking derived from geometry: containment-based support forest with arbitrary depth (device on device on device…), multiple non-overlapping children per host, and a global vertical gap.
 - 3D-aware collision and height validation.
-- Live feedback: red-outlined offenders, a verdict banner, floor-usage percentage.
+- Live feedback: red-outlined offenders, a verdict banner, floor-usage percentage, and live drag host/floor affordance.
 - Named layout library in `localStorage` plus JSON export/import.
 - Heuristic auto-arrange and auto-stack.
 

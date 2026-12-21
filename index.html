@@ -182,11 +182,12 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0;}
       </div>
       <div class="btns2">
         <button id="renumBtn">Re-color</button>
-        <button id="unstackBtn">Unstack all</button>
+        <button id="unstackBtn" title="Move elevated devices onto free floor spots">Unstack all</button>
       </div>
-      <p class="hint">Drag a device to move it (dragging a stacked device moves the whole stack above it).
-      <b>R</b> rotates the stack, <b>Del</b> removes, arrow keys nudge — hold <b>Alt</b> while dragging for
-      free positioning. Click a spot again to cycle through devices stacked there.</p>
+      <p class="hint">Stacking follows geometry: drop a device fully inside another's footprint to stack it,
+      drag it out to put it on the floor. Drag a device to move its whole stack; <b>R</b> rotates,
+      <b>Del</b> removes, arrow keys nudge — hold <b>Alt</b> while dragging for free positioning.
+      Click a spot again to cycle through devices stacked there.</p>
     </section>
   </aside>
 
@@ -206,22 +207,22 @@ const svg = document.getElementById('plan');
 const PALETTE = ['#3b82f6','#f97316','#10b981','#8b5cf6','#ec4899','#eab308','#06b6d4','#64748b','#ef4444','#84cc16'];
 const PRESETS = [[300,390],[300,600],[300,800],[400,390],[400,800],[500,390],[500,600],[500,800]];
 const EPS = 0.02;
-const STORE_KEY = 'drawer-planner-v4';
-const LEGACY_KEYS = ['drawer-planner-v3', 'drawer-planner-v2', 'drawer-planner-v1'];
+const STORE_KEY = 'drawer-planner-v5';
+const LEGACY_KEYS = ['drawer-planner-v4', 'drawer-planner-v3', 'drawer-planner-v2', 'drawer-planner-v1'];
 const SIDES = ['none','back','front','left','right'];
 
 const state = {
   drawer: { w: 600, d: 300, h: 69, gap: 10, constrainInside: true },
   catalog: {},          // shared device definitions, keyed by definition id ("d1", "d2", ...)
   devices: [],          // active layout instances, composed with their definition's physical fields
-  stacks: {},           // active layout: child instance id -> host instance id
   selId: null,          // selected instance id
   nextId: 1,            // next instance id suffix (per layout)
   nextDefId: 1,         // next device-definition id suffix (library-wide)
   snap: 5,
   currentLayout: 'Sample devices',
-  layouts: {}           // LayoutEntry: { drawer, instances, stacks, nextId, snap, updated }
+  layouts: {}           // LayoutEntry: { drawer, instances, nextId, snap, updated }
 };
+let editorNotice = null;   // transient selected-device editor message (never persisted)
 
 /* ============================== helpers ============================== */
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -263,22 +264,118 @@ function cableZones(dev) {
 
 function getDev(id) { return state.devices.find(d => d.id === id) || null; }
 
-/* ---------------------- stacking helpers (layout-level links) ---------------------- */
-function parentOf(dev) {
-  const p = dev && state.stacks ? state.stacks[dev.id] : null;
-  return p ? getDev(p) : null;
+/* ---------------------- derived support forest (geometry is truth) ---------------------- */
+let supportCache = null;
+
+function containedIn(inner, outer, tol) {
+  const e = (tol === undefined) ? EPS : tol;
+  return inner.x >= outer.x - e && inner.y >= outer.y - e &&
+         inner.x + inner.w <= outer.x + outer.w + e &&
+         inner.y + inner.h <= outer.y + outer.h + e;
 }
 
-function childrenOf(id) { return state.devices.filter(d => state.stacks[d.id] === id); }
+function sameFootprint(a, b) {
+  return Math.abs(a.x - b.x) <= EPS && Math.abs(a.y - b.y) <= EPS &&
+         Math.abs(a.w - b.w) <= EPS && Math.abs(a.h - b.h) <= EPS;
+}
+
+function rankOf(dev, fallback) {
+  return (dev && typeof dev.rank === 'number' && isFinite(dev.rank)) ? dev.rank : (fallback || 0);
+}
+
+function supportSig() {
+  return state.devices.map((d, i) => {
+    const f = footprint(d);
+    return d.id + ':' + f.x + ',' + f.y + ',' + f.w + ',' + f.h + ':' + rankOf(d, i);
+  }).join('|');
+}
+
+function buildSupport(sig) {
+  const entries = state.devices.map((d, idx) => {
+    const f = footprint(d);
+    return { dev: d, f: f, area: f.w * f.h, idx: idx, rank: rankOf(d, idx) };
+  });
+
+  /* Bottom-first total order: larger footprints lower; equal footprints use lower rank first.
+     Processing in this order guarantees every chosen host is earlier than its child, so the
+     resulting parent relation is acyclic by construction. */
+  entries.sort((a, b) => {
+    if (a.area !== b.area) return b.area - a.area;
+    if (a.f.w !== b.f.w) return b.f.w - a.f.w;
+    if (a.f.h !== b.f.h) return b.f.h - a.f.h;
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    if (a.dev.id !== b.dev.id) return a.dev.id < b.dev.id ? -1 : 1;
+    return a.idx - b.idx;
+  });
+
+  const parent = new Map();       // id -> host id | null
+  const children = new Map();     // id -> [child id] in layout order
+  const sortIdx = new Map();
+  entries.forEach((e, i) => { children.set(e.dev.id, []); sortIdx.set(e.dev.id, i); });
+
+  for (let i = 0; i < entries.length; i++) {
+    const c = entries[i];
+    let best = null;
+    for (let j = 0; j < i; j++) {
+      const h = entries[j];
+      if (!containedIn(c.f, h.f)) continue;
+      if (!best) { best = h; continue; }
+      /* Direct host = smallest enclosing footprint. For equal footprints pick the
+         one closest below in the deterministic bottom-first order. */
+      if (h.area !== best.area) { if (h.area < best.area) best = h; continue; }
+      if (h.f.w !== best.f.w) { if (h.f.w < best.f.w) best = h; continue; }
+      if (h.f.h !== best.f.h) { if (h.f.h < best.f.h) best = h; continue; }
+      if (j > sortIdx.get(best.dev.id)) best = h;
+    }
+    if (best) {
+      parent.set(c.dev.id, best.dev.id);
+      children.get(best.dev.id).push(c.dev.id);
+    } else {
+      parent.set(c.dev.id, null);
+    }
+  }
+
+  const layoutIdx = new Map(state.devices.map((d, i) => [d.id, i]));
+  for (const arr of children.values()) {
+    arr.sort((a, b) => (layoutIdx.get(a) || 0) - (layoutIdx.get(b) || 0));
+  }
+  return { sig: sig, parent: parent, children: children };
+}
+
+function getSupport() {
+  const sig = supportSig();
+  if (!supportCache || supportCache.sig !== sig) supportCache = buildSupport(sig);
+  return supportCache;
+}
+
+function parentOf(dev) {
+  if (!dev) return null;
+  const id = getSupport().parent.get(dev.id);
+  return id ? getDev(id) : null;
+}
+
+function childIdsOf(id) {
+  return getSupport().children.get(id) || [];
+}
+
+function childrenOf(id) {
+  return childIdsOf(id).map(kid => getDev(kid)).filter(Boolean);
+}
 
 /* every device stacked (directly or indirectly) on top of `id` */
 function descendants(id) {
-  const out = [], seen = new Set(), stack = [id];
+  const out = [], seen = new Set();
+  const kids0 = childIdsOf(id);
+  const stack = kids0.slice().reverse();
   while (stack.length) {
     const cur = stack.pop();
-    for (const d of state.devices) {
-      if (state.stacks[d.id] === cur && !seen.has(d.id)) { seen.add(d.id); out.push(d); stack.push(d.id); }
-    }
+    if (seen.has(cur)) continue;
+    seen.add(cur);
+    const d = getDev(cur);
+    if (!d) continue;
+    out.push(d);
+    const kids = childIdsOf(cur);
+    for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
   }
   return out;
 }
@@ -328,12 +425,16 @@ function rotateSubtree(dev) {
   }
 }
 
+function centerOnHost(dev, host) {
+  if (!dev || !host) return;
+  const pf = footprint(host), df = footprint(dev);
+  translateSubtree(dev, Math.round(pf.x + (pf.w - df.w) / 2) - df.x,
+                        Math.round(pf.y + (pf.h - df.h) / 2) - df.y);
+}
+
 function centerOnParent(dev) {
   const p = parentOf(dev);
-  if (!p) return;
-  const pf = footprint(p), df = footprint(dev);
-  translateSubtree(dev, Math.round(pf.x + (pf.w - df.w) / 2) - dev.x,
-                        Math.round(pf.y + (pf.h - df.h) / 2) - dev.y);
+  if (p) centerOnHost(dev, p);
 }
 
 /* ============================== persistence ============================== */
@@ -391,33 +492,14 @@ function normDef(raw, fallbackId) {
   };
 }
 
-/* drop dangling / self / cyclic stack links from a layout-level child->host map */
-function sanitizeStacks(raw, instances) {
-  const ids = new Set((instances || []).map(i => i.id));
-  const out = {};
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    for (const k of Object.keys(raw)) {
-      const v = raw[k];
-      if (!v) continue;
-      const child = String(k), host = String(v);
-      if (child === host || !ids.has(child) || !ids.has(host)) continue;
-      out[child] = host;
-    }
-  }
-  for (const start of Object.keys(out)) {
-    let cur = start, guard = 0;
-    const path = [], seen = new Set();
-    while (cur && out[cur] && guard++ < 300 && !seen.has(cur)) {
-      path.push(cur); seen.add(cur); cur = out[cur];
-    }
-    if (cur && seen.has(cur) && out[cur] !== undefined) {
-      delete out[path[path.length - 1]];
-    }
-  }
-  return out;
+function normRank(v) {
+  if (v === undefined || v === null || v === '') return null;
+  const n = +v;
+  return isFinite(n) ? n : null;
 }
 
-/* normalize a v4 layout entry: { drawer, instances, stacks, nextId, snap, updated } */
+/* normalize a v5 layout entry: { drawer, instances, nextId, snap, updated }.
+   Legacy v4 `stacks` maps are intentionally ignored — support is geometry-derived. */
 function normLayout(l, catalog) {
   l = (l && typeof l === 'object') ? l : {};
   catalog = catalog || state.catalog || {};
@@ -443,34 +525,46 @@ function normLayout(l, catalog) {
       x: Math.round(+r.x || 0),
       y: Math.round(+r.y || 0),
       rot: r.rot === 90 ? 90 : 0,
-      ci: ci
+      ci: ci,
+      rank: normRank(r.rank)
     });
+  }
+
+  /* Fill missing ranks (e.g. migrated v4 instances) with free non-negative integers
+     in instance order, so geometry ties are deterministic and stored. */
+  const usedRanks = new Set();
+  for (const inst of instances) if (inst.rank !== null) usedRanks.add(inst.rank);
+  let nextRank = 0;
+  for (const inst of instances) {
+    if (inst.rank !== null) continue;
+    while (usedRanks.has(nextRank)) nextRank++;
+    inst.rank = nextRank;
+    usedRanks.add(nextRank);
   }
 
   return {
     drawer: drawer,
     instances: instances,
-    stacks: sanitizeStacks(l.stacks, instances),
     nextId: Math.max(next, maxIdFrom(instances, 'i')),
     snap: normSnap(l.snap),
     updated: +l.updated || Date.now()
   };
 }
 
-/* migrate a v1-v3 layout (devices[] with embedded physical fields and below) into a v4 layout */
+/* migrate a v1-v3 layout (devices[] with embedded physical fields) into a v5 layout.
+   Old `below` pointers are not carried forward: valid geometric containment stacks
+   survive automatically, stale/overhanging links disappear. */
 function migrateLegacyLayout(raw, ctx) {
   raw = (raw && typeof raw === 'object') ? raw : {};
   const rawDevs = Array.isArray(raw.devices) ? raw.devices : [];
-  const oldToInst = {};
   const instances = [];
-  let seq = 1;
+  let seq = 1, rankSeq = 0;
 
   for (const old of rawDevs) {
     if (!old || typeof old !== 'object') continue;
     const oldId = String(old.id || 'd' + seq);
     let instId = 'i' + seq++;
     while (instances.some(i => i.id === instId)) instId = 'i' + seq++;
-    oldToInst[oldId] = instId;
 
     const normalized = normDef(Object.assign({}, old, { id: oldId }), oldId);
     const sig = JSON.stringify([normalized.name, normalized.w, normalized.d, normalized.h, normalized.cables]);
@@ -499,30 +593,21 @@ function migrateLegacyLayout(raw, ctx) {
       x: Math.round(+old.x || 0),
       y: Math.round(+old.y || 0),
       rot: old.rot === 90 ? 90 : 0,
-      ci: ci
+      ci: ci,
+      rank: rankSeq++
     });
-  }
-
-  const stacks = {};
-  for (const old of rawDevs) {
-    if (!old || !old.below) continue;
-    const oldId = String(old.id || '');
-    const child = oldToInst[oldId];
-    const host = oldToInst[String(old.below)];
-    if (child && host && child !== host) stacks[child] = host;
   }
 
   return {
     drawer: normDrawer(raw.drawer),
     instances: instances,
-    stacks: sanitizeStacks(stacks, instances),
     nextId: Math.max(seq, maxIdFrom(instances, 'i')),
     snap: normSnap(raw.snap),
     updated: +raw.updated || Date.now()
   };
 }
 
-/* normalize a whole library in either v4 shape or legacy (v1-v3) shape */
+/* normalize a whole library in v5, v4 or legacy (v1-v3) shape */
 function normalizeLibrary(data) {
   const rawLayouts = (data && data.layouts && typeof data.layouts === 'object' && !Array.isArray(data.layouts))
     ? data.layouts : {};
@@ -573,7 +658,8 @@ function materializeInstance(inst, catalog) {
     x: inst.x,
     y: inst.y,
     rot: inst.rot,
-    ci: inst.ci
+    ci: inst.ci,
+    rank: (typeof inst.rank === 'number' && isFinite(inst.rank)) ? inst.rank : 0
   };
 }
 
@@ -581,9 +667,8 @@ function snapshot() {
   return {
     drawer: clone(state.drawer),
     instances: state.devices.map(d => ({
-      id: d.id, defId: d.defId, x: d.x, y: d.y, rot: d.rot, ci: d.ci
+      id: d.id, defId: d.defId, x: d.x, y: d.y, rot: d.rot, ci: d.ci, rank: d.rank
     })),
-    stacks: clone(state.stacks),
     nextId: state.nextId,
     snap: state.snap,
     updated: Date.now()
@@ -594,7 +679,7 @@ function writeStore() {
   state.layouts[state.currentLayout] = snapshot();
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify({
-      v: 4, app: 'drawer-planner', currentLayout: state.currentLayout,
+      v: 5, app: 'drawer-planner', currentLayout: state.currentLayout,
       devices: state.catalog, nextDefId: state.nextDefId, layouts: state.layouts
     }));
     flashSaved();
@@ -671,8 +756,8 @@ function loadStore() {
 
 function adoptLayout(l) {
   const n = normLayout(l, state.catalog);
+  editorNotice = null;
   state.drawer = n.drawer;
-  state.stacks = n.stacks;
   state.devices = n.instances.map(inst => materializeInstance(inst, state.catalog)).filter(Boolean);
   state.nextId = n.nextId;
   state.snap = n.snap;
@@ -763,7 +848,7 @@ function createLayout(kind) {
   const base = kind === 'blank' ? 'New layout' : state.currentLayout + ' copy';
   const name = uniqueName(base);
   const l = kind === 'blank'
-    ? normLayout({ drawer: clone(state.drawer), instances: [], stacks: {}, snap: state.snap }, state.catalog)
+    ? normLayout({ drawer: clone(state.drawer), instances: [], snap: state.snap }, state.catalog)
     : snapshot();
 
   state.layouts[name] = l;
@@ -810,7 +895,7 @@ function deleteLayout() {
 function exportJSON() {
   flushSave();
   const payload = {
-    app: 'drawer-planner', v: 4, exported: new Date().toISOString(),
+    app: 'drawer-planner', v: 5, exported: new Date().toISOString(),
     currentLayout: state.currentLayout,
     devices: state.catalog, nextDefId: state.nextDefId,
     layouts: state.layouts
@@ -948,17 +1033,8 @@ function analyze() {
     }
   }
 
-  /* --- support / containment --- */
-  for (const g of info) {
-    const p = parentOf(g.d);
-    if (!p) continue;
-    const pf = footprint(p), f = g.f;
-    if (f.x < pf.x - EPS || f.y < pf.y - EPS ||
-        f.x + f.w > pf.x + pf.w + EPS || f.y + f.h > pf.y + pf.h + EPS) {
-      pushE(g.d.id, '"' + g.d.name + '" overhangs "' + p.name + '" — brackets below can only ' +
-        'carry it inside that footprint');
-    }
-  }
+  /* Support is derived from containment, so an overhanging child cannot exist.
+     Partial overlap is simply a normal same-band overlap reported in the pairwise pass. */
 
   /* --- pairwise, only where vertical bands actually overlap --- */
   for (let i = 0; i < info.length; i++) {
@@ -1105,7 +1181,7 @@ function applyPack(res) {
 }
 
 function stackRoots() {
-  return state.devices.filter(d => !state.stacks[d.id] || !getDev(state.stacks[d.id]));
+  return state.devices.filter(d => !parentOf(d));
 }
 
 function autoArrangeSilent() {
@@ -1138,74 +1214,145 @@ function autoArrange() {
   refreshAll();
 }
 
-/* greedy stacking: put small devices on top of larger ones when the footprint fits and height allows */
+/* find a position for the root footprint of `dev` inside `host` that does not overlap
+   existing direct children of that host (touching is allowed). */
+function findChildSpotInHost(dev, host, fw, fh) {
+  const hf = footprint(host);
+  const maxX = hf.x + hf.w - fw;
+  const maxY = hf.y + hf.h - fh;
+  if (maxX < hf.x - EPS || maxY < hf.y - EPS) return null;
+
+  const occupied = childrenOf(host.id)
+    .filter(c => c.id !== dev.id)
+    .map(c => footprint(c));
+
+  function freeAt(x, y) {
+    const r = { x: x, y: y, w: fw, h: fh };
+    if (r.x < hf.x - EPS || r.y < hf.y - EPS) return false;
+    if (r.x + r.w > hf.x + hf.w + EPS || r.y + r.h > hf.y + hf.h + EPS) return false;
+    for (const o of occupied) if (overlap(r, o)) return false;
+    return true;
+  }
+
+  const cx = Math.min(maxX, Math.max(hf.x, Math.round(hf.x + (hf.w - fw) / 2)));
+  const cy = Math.min(maxY, Math.max(hf.y, Math.round(hf.y + (hf.h - fh) / 2)));
+  if (freeAt(cx, cy)) return { x: cx, y: cy };
+
+  const xs = new Set([hf.x, maxX, cx]);
+  const ys = new Set([hf.y, maxY, cy]);
+  for (const o of occupied) {
+    xs.add(o.x); xs.add(o.x + o.w); xs.add(o.x - fw); xs.add(o.x + o.w - fw);
+    ys.add(o.y); ys.add(o.y + o.h); ys.add(o.y - fh); ys.add(o.y + o.h - fh);
+  }
+  const cands = [];
+  for (const xv of xs) {
+    for (const yv of ys) {
+      const x = Math.round(xv), y = Math.round(yv);
+      if (x < hf.x - EPS || x > maxX + EPS || y < hf.y - EPS || y > maxY + EPS) continue;
+      if (freeAt(x, y)) cands.push({ x: x, y: y });
+    }
+  }
+  cands.sort((a, b) => (a.y - b.y) || (a.x - b.x));
+  return cands.length ? cands[0] : null;
+}
+
+/* greedy stacking: move small devices onto larger ones when footprint and height allow.
+   Stacking is still geometry-derived — we physically position the subtree inside the host. */
 function autoStack() {
   if (state.devices.length < 2) return;
   const H = state.drawer.h, gap = state.drawer.gap;
   const order = state.devices.slice().sort((a, b) => (b.w * b.d) - (a.w * a.d));
-  const hasChild = new Set();
 
   for (const dev of order) {
-    if (state.stacks[dev.id]) continue;                // already hosted
-    const devArea = dev.w * dev.d;
+    if (parentOf(dev)) continue;                       // already hosted by geometry
+    const f0 = footprint(dev);
+    const devArea = f0.w * f0.h;
 
-    let host = null, hostRot = 0;
+    let host = null, target = null;
     for (const h of order) {
-      if (h === dev || hasChild.has(h.id)) continue;
-      if (h.w * h.d <= devArea) continue;
-      if (descendants(dev.id).some(d => d.id === h.id)) continue;   // h rides on dev → cycle
+      if (h === dev) continue;
+      const hf = footprint(h);
+      if (hf.w * hf.h <= devArea) continue;
+      if (descendants(dev.id).some(d => d.id === h.id)) continue;   // cycle guard
 
       const newZ = zOf(h) + h.h + gap;
       if (newZ + stackHeight(dev) > H + EPS) continue;
 
-      for (const rot of [0, 90]) {
-        const fw = rot ? dev.d : dev.w;
-        const fh = rot ? dev.w : dev.d;
-        const hf = footprint(h);
-        if (fw <= hf.w + EPS && fh <= hf.h + EPS) { host = h; hostRot = rot; break; }
+      const rots = [dev.rot, dev.rot === 90 ? 0 : 90];
+      for (const rot of rots) {
+        const fw = rot === 90 ? dev.d : dev.w;
+        const fh = rot === 90 ? dev.w : dev.d;
+        if (fw > hf.w + EPS || fh > hf.h + EPS) continue;
+        const pos = findChildSpotInHost(dev, h, fw, fh);
+        if (pos) { host = h; target = { x: pos.x, y: pos.y, rot: rot }; break; }
       }
       if (host) break;
     }
 
     if (!host) continue;
-
-    if ((hostRot === 90) !== (dev.rot === 90)) rotateSubtree(dev);
-    state.stacks[dev.id] = host.id;
-    centerOnParent(dev);
-    hasChild.add(host.id);
+    if ((target.rot === 90) !== (dev.rot === 90)) rotateSubtree(dev);
+    const f = footprint(dev);
+    translateSubtree(dev, Math.round(target.x - f.x), Math.round(target.y - f.y));
   }
 
   autoArrangeSilent();
   refreshAll();
 }
 
-function findFreeSpot(dev) {
+/* brute-force scan for a floor position. Options: rots, ignoreCables, allowOverlap, mustBeFloor. */
+function scanSpot(dev, excludeIds, step, opts) {
+  opts = opts || {};
   const W = state.drawer.w, D = state.drawer.d;
+  const ex = excludeIds || new Set();
   const blocks = [];
   for (const d of state.devices) {
-    if (d === dev) continue;
+    if (d.id === dev.id || ex.has(d.id)) continue;
     blocks.push(footprint(d));
-    for (const z of cableZones(d)) blocks.push(z);
+    if (!opts.ignoreCables) for (const z of cableZones(d)) blocks.push(z);
   }
-  for (let y = 0; y <= D; y += 10) {
-    for (let x = 0; x <= W; x += 10) {
-      for (const rot of [0, 90]) {
-        const d2 = Object.assign({}, dev, { x: x, y: y, rot: rot });
-        const f = footprint(d2), zones = cableZones(d2);
+  const rots = opts.rots || [0, 90];
+
+  for (let y = 0; y <= D; y += step) {
+    for (let x = 0; x <= W; x += step) {
+      for (const rot of rots) {
+        const cand = Object.assign({}, dev, { x: x, y: y, rot: rot });
+        const f = footprint(cand), zones = cableZones(cand);
         if (f.x < -EPS || f.y < -EPS || f.x + f.w > W + EPS || f.y + f.h > D + EPS) continue;
-        let ok = true;
-        if (state.drawer.constrainInside) {
+        if (!opts.ignoreCables && state.drawer.constrainInside) {
+          let out = false;
           for (const z of zones)
-            if (z.x < -EPS || z.y < -EPS || z.x + z.w > W + EPS || z.y + z.h > D + EPS) { ok = false; break; }
+            if (z.x < -EPS || z.y < -EPS || z.x + z.w > W + EPS || z.y + z.h > D + EPS) { out = true; break; }
+          if (out) continue;
         }
-        if (!ok) continue;
-        for (const b of blocks) if (overlap(f, b)) { ok = false; break; }
-        if (ok) for (const z of zones) for (const b of blocks) if (overlap(z, b)) { ok = false; break; }
-        if (ok) return { x: x, y: y, rot: rot };
+        if (opts.mustBeFloor) {
+          let contained = false;
+          for (const d of state.devices) {
+            if (d.id === dev.id || ex.has(d.id)) continue;
+            if (containedIn(f, footprint(d))) { contained = true; break; }
+          }
+          if (contained) continue;
+        }
+        if (!opts.allowOverlap) {
+          let hit = false;
+          for (const b of blocks) if (overlap(f, b)) { hit = true; break; }
+          if (hit) continue;
+          if (!opts.ignoreCables) {
+            for (const z of zones) {
+              for (const b of blocks) if (overlap(z, b)) { hit = true; break; }
+              if (hit) break;
+            }
+            if (hit) continue;
+          }
+        }
+        return { x: x, y: y, rot: rot };
       }
     }
   }
-  return { x: 0, y: 0, rot: 0 };
+  return null;
+}
+
+function findFreeSpot(dev) {
+  return scanSpot(dev, null, 10, {}) || { x: 0, y: 0, rot: 0 };
 }
 
 /* ============================== rendering: canvas ============================== */
@@ -1325,11 +1472,55 @@ function drawCanvas() {
     p.push('</g>');
   }
 
+  /* live drag feedback: highlight the current host and show floor/elevated status */
+  if (drag) {
+    const dragged = getDev(drag.id);
+    if (dragged) {
+      const host = parentOf(dragged);
+      if (host) {
+        const hf = footprint(host);
+        const off = sw * 3;
+        p.push('<rect x="' + (hf.x - off) + '" y="' + (hf.y - off) + '" width="' + (hf.w + off * 2) +
+               '" height="' + (hf.h + off * 2) + '" rx="' + (S / 190) + '" fill="none" stroke="#3b6ef5" ' +
+               'stroke-width="' + (sw * 2.2) + '" stroke-dasharray="' + (S / 60) + ' ' + (S / 120) +
+               '" pointer-events="none"/>');
+      }
+      const df = footprint(dragged);
+      const z = Math.round(zOf(dragged));
+      const fullLabel = host ? 'On ' + host.name + ' · ↑' + z : 'Floor · z 0';
+      const short = fitText(fullLabel, Math.max(df.w, S * 0.34), fs2) || fullLabel;
+      const th = fs2 * 1.55;
+      const tw = Math.max(S * 0.15, short.length * fs2 * 0.62 + fs2 * 1.1);
+      let tx = df.x + df.w / 2 - tw / 2;
+      tx = Math.max(-pad * 0.45, Math.min(W + pad * 0.45 - tw, tx));
+      let ty = df.y - th - sw * 2.5;
+      if (ty < -pad * 0.55) ty = df.y + df.h + sw * 2.5;
+      p.push('<rect x="' + tx + '" y="' + ty + '" width="' + tw + '" height="' + th + '" rx="' + (th / 2) +
+             '" fill="' + (host ? '#3b6ef5' : '#0f9d63') + '" fill-opacity="0.92" pointer-events="none"/>');
+      p.push('<text x="' + (tx + tw / 2) + '" y="' + (ty + th / 2) + '" text-anchor="middle" ' +
+             'dominant-baseline="central" font-size="' + (fs2 * 0.9) + '" font-weight="700" fill="#fff" ' +
+             'pointer-events="none">' + esc(short) + '</text>');
+    }
+  }
+
   svg.innerHTML = p.join('');
   scheduleSave();
 }
 
 /* ============================== rendering: sidebar ============================== */
+function forestRows() {
+  const rows = [], seen = new Set();
+  const visit = (dev, depth) => {
+    if (!dev || seen.has(dev.id)) return;
+    seen.add(dev.id);
+    rows.push({ dev: dev, depth: depth, host: parentOf(dev) });
+    for (const kid of childrenOf(dev.id)) visit(kid, depth + 1);
+  };
+  for (const dev of state.devices) if (!parentOf(dev)) visit(dev, 0);
+  for (const dev of state.devices) if (!seen.has(dev.id)) visit(dev, 0);
+  return rows;
+}
+
 function renderList() {
   const list = $('list');
   list.innerHTML = '';
@@ -1337,14 +1528,18 @@ function renderList() {
     list.innerHTML = '<p class="hint">No devices yet — click <b>+ Add</b>.</p>';
     return;
   }
-  for (const dev of state.devices) {
+  for (const entry of forestRows()) {
+    const dev = entry.dev, depth = entry.depth;
     const row = document.createElement('div');
     row.className = 'row-item' + (dev.id === state.selId ? ' sel' : '');
     row.dataset.id = dev.id;
-    const up = state.stacks[dev.id] ? '↑ ' : '';
+    if (depth) row.style.paddingLeft = (8 + depth * 14) + 'px';
+    const host = entry.host;
+    const up = host ? '↑' + Math.round(zOf(dev)) + ' ' : '';
+    row.title = host ? 'Sits on ' + host.name : 'On drawer floor';
     row.innerHTML =
       '<span class="dot" style="background:' + PALETTE[dev.ci % PALETTE.length] + '"></span>' +
-      '<span class="nm">' + esc(dev.name) + '</span>' +
+      '<span class="nm">' + (depth ? '↳ ' : '') + esc(dev.name) + '</span>' +
       '<span class="dm">' + up + dev.w + '×' + dev.d + '×' + dev.h + '</span>';
     row.addEventListener('click', function () { select(dev.id); });
     list.appendChild(row);
@@ -1352,13 +1547,7 @@ function renderList() {
 }
 
 function syncList() {
-  const list = $('list');
-  for (const dev of state.devices) {
-    const row = list.querySelector('.row-item[data-id="' + dev.id + '"]');
-    if (!row) continue;
-    row.querySelector('.nm').textContent = dev.name;
-    row.querySelector('.dm').textContent = (state.stacks[dev.id] ? '↑ ' : '') + dev.w + '×' + dev.d + '×' + dev.h;
-  }
+  renderList();
 }
 
 function renderCatalog() {
@@ -1385,11 +1574,37 @@ function renderCatalog() {
 }
 
 function elevText(dev) {
-  const z = Math.round(zOf(dev)), lvl = levelOf(dev);
-  return (lvl
-      ? 'Elevation <b>' + z + ' mm</b> above the floor (level ' + (lvl + 1) + ')'
-      : 'On the <b>drawer floor</b>') +
-    ' · top at <b>' + Math.round(z + dev.h) + ' mm</b> of ' + state.drawer.h + ' mm';
+  const z = Math.round(zOf(dev)), lvl = levelOf(dev), p = parentOf(dev);
+  const where = lvl
+    ? 'Elevation <b>' + z + ' mm</b> above the floor (level ' + (lvl + 1) + ')' +
+      (p ? ' on <b>' + esc(p.name) + '</b>' : '')
+    : 'On the <b>drawer floor</b>';
+  return where + ' · top at <b>' + Math.round(z + dev.h) + ' mm</b> of ' + state.drawer.h + ' mm';
+}
+
+function canHostDevice(host, dev) {
+  if (!host || !dev || host.id === dev.id) return false;
+  const hf = footprint(host);
+  return (dev.w <= hf.w + EPS && dev.d <= hf.h + EPS) ||
+         (dev.d <= hf.w + EPS && dev.w <= hf.h + EPS);
+}
+
+function hostOptionHtml(dev) {
+  const forbidden = new Set([dev.id].concat(descendants(dev.id).map(d => d.id)));
+  const cands = state.devices
+    .filter(d => !forbidden.has(d.id) && canHostDevice(d, dev))
+    .sort((a, b) => (a.name.localeCompare(b.name) || a.id.localeCompare(b.id)));
+  const cur = parentOf(dev);
+  return '<option value="">— drawer floor —</option>' +
+    cands.map(d => '<option value="' + esc(d.id) + '"' + (cur && cur.id === d.id ? ' selected' : '') + '>' +
+      esc(d.name) + ' (' + d.w + '×' + d.d + ') — height ' + d.h + '</option>').join('');
+}
+
+function syncEditorSupport(dev) {
+  const sel = $('editor') && $('editor').querySelector('select[data-k="below"]');
+  if (sel) sel.innerHTML = hostOptionHtml(dev);
+  const ev = $('elevInfo');
+  if (ev) ev.innerHTML = elevText(dev);
 }
 
 function renderEditor() {
@@ -1399,15 +1614,6 @@ function renderEditor() {
     el.innerHTML = '<p class="hint">Select a device in the list or on the plan to edit it.</p>';
     return;
   }
-
-  /* candidate parents: anything that isn't this device or stacked on it */
-  const forbidden = new Set([dev.id].concat(descendants(dev.id).map(d => d.id)));
-  const cands = state.devices.filter(d => !forbidden.has(d.id))
-    .sort((a, b) => a.name.localeCompare(b.name));
-
-  const parentOpts = '<option value="">— drawer floor —</option>' +
-    cands.map(d => '<option value="' + esc(d.id) + '"' + (state.stacks[dev.id] === d.id ? ' selected' : '') + '>' +
-      esc(d.name) + ' (' + d.w + '×' + d.d + ') — height ' + d.h + '</option>').join('');
 
   const usage = defUsage(dev.defId);
   const sharedNote = '<p class="hint" style="margin:0 0 8px">Shared definition — ' +
@@ -1430,6 +1636,11 @@ function renderEditor() {
       '</div>';
   }
 
+  const noticeHtml = (editorNotice && editorNotice.devId === dev.id)
+    ? '<div class="elev" id="editorNotice" style="color:#b3271c;background:#fdeceb;border-color:#f6c7c3">' +
+      esc(editorNotice.text) + '</div>'
+    : '';
+
   el.innerHTML =
     sharedNote +
     '<div class="field"><label>Name</label><input type="text" data-k="name" value="' + esc(dev.name) + '"></div>' +
@@ -1438,15 +1649,20 @@ function renderEditor() {
       '<div class="field"><label>Depth</label><input type="number" min="1" step="1" data-k="d" value="' + dev.d + '"></div>' +
       '<div class="field"><label>Height</label><input type="number" min="1" step="1" data-k="h" value="' + dev.h + '"></div>' +
     '</div>' +
-    '<div class="field"><label>Sits on top of (stacking)</label>' +
-      '<select data-k="below">' + parentOpts + '</select></div>' +
+    '<div class="field"><label>Sits on top of (move onto host)</label>' +
+      '<select data-k="below">' + hostOptionHtml(dev) + '</select></div>' +
     '<div class="elev" id="elevInfo">' + elevText(dev) + '</div>' +
+    noticeHtml +
     '<div class="field" style="margin-bottom:2px;margin-top:10px"><label>Cable space needed (up to 2 sides)</label></div>' +
     cablesHtml +
     '<div class="btns">' +
       '<button data-act="rot">↻ Rotate</button>' +
       '<button data-act="dup">Duplicate</button>' +
       '<button data-act="del" class="danger">Delete</button>' +
+    '</div>' +
+    '<div class="btns2">' +
+      '<button data-act="back" title="Lower tie-break order for identical footprints">Send to back</button>' +
+      '<button data-act="front" title="Raise tie-break order for identical footprints">Bring to top</button>' +
     '</div>' +
     '<div class="hint" id="posInfo">x ' + dev.x + ' · y ' + dev.y + (dev.rot ? ' · rotated 90°' : '') + '</div>';
 }
@@ -1457,6 +1673,11 @@ function updatePosInfo() {
   if (el && dev) el.textContent = 'x ' + dev.x + ' · y ' + dev.y + (dev.rot ? ' · rotated 90°' : '');
   const ev = $('elevInfo');
   if (ev && dev) ev.innerHTML = elevText(dev);
+  const sel = $('editor') && $('editor').querySelector('select[data-k="below"]');
+  if (sel && dev) {
+    const p = parentOf(dev);
+    sel.value = p ? p.id : '';
+  }
 }
 
 function renderBanner() {
@@ -1468,7 +1689,7 @@ function renderBanner() {
   }
   const A = analyze();
   if (!A.errors.length) {
-    const stacked = state.devices.filter(d => state.stacks[d.id]).length;
+    const stacked = state.devices.filter(d => parentOf(d)).length;
     const w = A.warns.length;
     b.innerHTML = '<div class="verdict ok">✓ All ' + n + ' device' + (n > 1 ? 's' : '') + ' fit in ' +
       state.drawer.w + ' × ' + state.drawer.d + ' × ' + state.drawer.h + ' mm' +
@@ -1492,7 +1713,7 @@ function updateStats() {
     const f = footprint(d);
     devArea += d.w * d.d;
     maxTop = Math.max(maxTop, zOf(d) + d.h);
-    if (state.stacks[d.id]) stacked++;
+    if (parentOf(d)) stacked++;
     rects.push(f);
     for (const z of cableZones(d)) { cableArea += z.w * z.h; rects.push(z); }
   }
@@ -1538,10 +1759,95 @@ function refreshAll() {
 
 /* ============================== devices ============================== */
 function select(id) {
+  editorNotice = null;
   state.selId = id;
   renderList();
   renderEditor();
   drawCanvas();
+}
+
+function nextRank() {
+  let m = -Infinity;
+  for (const d of state.devices) {
+    if (typeof d.rank === 'number' && isFinite(d.rank)) m = Math.max(m, d.rank);
+  }
+  return m === -Infinity ? 0 : m + 1;
+}
+
+function sendRank(dev, dir) {
+  const ranks = state.devices
+    .filter(d => typeof d.rank === 'number' && isFinite(d.rank))
+    .map(d => d.rank);
+  if (!ranks.length) { dev.rank = 0; return; }
+  dev.rank = (dir < 0) ? (Math.min.apply(null, ranks) - 1) : (Math.max.apply(null, ranks) + 1);
+}
+
+function subtreeIds(dev) {
+  const ids = new Set([dev.id]);
+  for (const d of descendants(dev.id)) ids.add(d.id);
+  return ids;
+}
+
+function moveSubtreeTo(dev, spot) {
+  if ((spot.rot === 90) !== (dev.rot === 90)) rotateSubtree(dev);
+  const f = footprint(dev);
+  translateSubtree(dev, spot.x - f.x, spot.y - f.y);
+}
+
+/* move selected subtree so it sits inside `host` (rotating it 90° if that is what makes it fit).
+   Atomic: if no free interior position exists or the host cannot become the direct derived
+   parent, restore the previous geometry/rank and return false (caller shows a visible notice). */
+function fitSubtreeOnHost(dev, host) {
+  if (!dev || !host || dev.id === host.id) return false;
+  if (descendants(dev.id).some(d => d.id === host.id)) return false;
+  const saved = [dev, ...descendants(dev.id)].map(m => ({ m: m, x: m.x, y: m.y, rot: m.rot }));
+  const savedRank = dev.rank;
+  const restore = () => {
+    for (const s of saved) { s.m.x = s.x; s.m.y = s.y; s.m.rot = s.rot; }
+    dev.rank = savedRank;
+  };
+  const fits = () => {
+    const f = footprint(dev), hf = footprint(host);
+    return f.w <= hf.w + EPS && f.h <= hf.h + EPS;
+  };
+  if (!fits()) {
+    rotateSubtree(dev);
+    if (!fits()) { restore(); return false; }
+  }
+  const df = footprint(dev);
+  const spot = findChildSpotInHost(dev, host, df.w, df.h);
+  if (!spot) { restore(); return false; }
+  translateSubtree(dev, spot.x - df.x, spot.y - df.y);
+  if (parentOf(dev) !== host) {
+    const df2 = footprint(dev), hf = footprint(host);
+    if (sameFootprint(df2, hf)) {
+      let upper = Infinity;
+      for (const d of state.devices) {
+        if (d.id === dev.id || d.id === host.id) continue;
+        if (!sameFootprint(footprint(d), hf)) continue;
+        if (d.rank > host.rank) upper = Math.min(upper, d.rank);
+      }
+      if (!isFinite(upper) || upper <= host.rank) upper = host.rank + 1;
+      dev.rank = (host.rank + upper) / 2;
+    }
+  }
+  if (parentOf(dev) !== host) { restore(); return false; }
+  return true;
+}
+
+/* choose a floor spot for the dev subtree (all members translate together) */
+function sendSubtreeToFloor(dev) {
+  if (!parentOf(dev)) return true;
+  const ids = subtreeIds(dev);
+  const otherRot = dev.rot === 90 ? 0 : 90;
+  let spot = scanSpot(dev, ids, 10, { rots: [dev.rot], mustBeFloor: true });
+  if (!spot) spot = scanSpot(dev, ids, 10, { rots: [otherRot], mustBeFloor: true });
+  if (!spot) spot = scanSpot(dev, ids, 5, { rots: [dev.rot], mustBeFloor: true });
+  if (!spot) spot = scanSpot(dev, ids, 5, { rots: [otherRot], mustBeFloor: true });
+  if (!spot) spot = scanSpot(dev, ids, 10, { rots: [dev.rot, otherRot], ignoreCables: true, mustBeFloor: true });
+  if (!spot) spot = scanSpot(dev, ids, 10, { rots: [dev.rot, otherRot], ignoreCables: true, mustBeFloor: true, allowOverlap: true });
+  if (spot) moveSubtreeTo(dev, spot);
+  return !parentOf(dev);
 }
 
 function addDevice(def) {
@@ -1556,7 +1862,8 @@ function addDevice(def) {
     id: allocInstanceId(),
     defId: definition.id,
     x: 0, y: 0, rot: 0,
-    ci: n % PALETTE.length
+    ci: n % PALETTE.length,
+    rank: nextRank()
   }, state.catalog);
 
   state.devices.push(dev);
@@ -1576,7 +1883,8 @@ function placeInstance(defId) {
     id: allocInstanceId(),
     defId: defId,
     x: 0, y: 0, rot: 0,
-    ci: n % PALETTE.length
+    ci: n % PALETTE.length,
+    rank: nextRank()
   }, state.catalog);
   state.devices.push(dev);
   const spot = findFreeSpot(dev);
@@ -1589,14 +1897,8 @@ function placeInstance(defId) {
 function deleteDevice(dev) {
   const i = state.devices.indexOf(dev);
   if (i < 0) return;
-  /* children lose their support → re-parent to whatever was under the deleted instance */
-  const parent = state.stacks[dev.id] || null;
-  for (const k of state.devices) {
-    if (state.stacks[k.id] === dev.id) {
-      if (parent) state.stacks[k.id] = parent; else delete state.stacks[k.id];
-    }
-  }
-  delete state.stacks[dev.id];
+  /* Removing an instance re-derives the forest: children either re-parent to another
+     enclosing device or simply fall to the floor if nothing contains them. */
   state.devices.splice(i, 1);
   if (state.selId === dev.id) state.selId = state.devices.length ? state.devices[Math.max(0, i - 1)].id : null;
   refreshAll();
@@ -1607,7 +1909,8 @@ function duplicateDevice(dev) {
     id: allocInstanceId(),
     defId: dev.defId,
     x: dev.x + 20, y: dev.y + 20, rot: dev.rot,
-    ci: state.devices.length % PALETTE.length
+    ci: state.devices.length % PALETTE.length,
+    rank: nextRank()
   }, state.catalog);
   state.devices.push(copy);
   const spot = findFreeSpot(copy);
@@ -1616,30 +1919,33 @@ function duplicateDevice(dev) {
   refreshAll();
 }
 
+/* Move every elevated instance onto free floor positions, flattening the derived forest. */
 function unstackAll() {
-  state.stacks = {};
+  const maxPass = state.devices.length * state.devices.length + 5;
+  for (let pass = 0; pass < maxPass; pass++) {
+    const elevated = state.devices.filter(d => parentOf(d));
+    if (!elevated.length) break;
+    elevated.sort((a, b) => childrenOf(a.id).length - childrenOf(b.id).length);
+    const dev = elevated[0];
+    const ids = subtreeIds(dev);
+    const otherRot = dev.rot === 90 ? 0 : 90;
+    let spot = scanSpot(dev, ids, 10, { rots: [dev.rot], mustBeFloor: true });
+    if (!spot) spot = scanSpot(dev, ids, 10, { rots: [otherRot], mustBeFloor: true });
+    if (!spot) spot = scanSpot(dev, ids, 5, { rots: [dev.rot, otherRot], mustBeFloor: true });
+    if (!spot) spot = scanSpot(dev, ids, 10, { rots: [dev.rot, otherRot], ignoreCables: true, mustBeFloor: true });
+    if (!spot) spot = scanSpot(dev, ids, 10, { rots: [dev.rot, otherRot], ignoreCables: true, mustBeFloor: true, allowOverlap: true });
+    if (!spot) break;
+    moveSubtreeTo(dev, spot);
+  }
   refreshAll();
 }
 
 /* remove all instances of a definition from one layout entry (active or stored) */
 function removeDefinitionFromLayout(layout, defId) {
   if (!layout || !Array.isArray(layout.instances)) return false;
-  const removed = {};
-  for (const inst of layout.instances) if (inst.defId === defId) removed[inst.id] = true;
-  if (!Object.keys(removed).length) return false;
-  if (!layout.stacks || typeof layout.stacks !== 'object') layout.stacks = {};
-
-  for (const inst of layout.instances) {
-    if (removed[inst.id]) continue;
-    const host = layout.stacks[inst.id];
-    if (!host || !removed[host]) continue;
-    let p = host, guard = 0;
-    while (p && removed[p] && guard++ < 300) p = layout.stacks[p];
-    if (p) layout.stacks[inst.id] = p; else delete layout.stacks[inst.id];
-  }
-  for (const id of Object.keys(removed)) delete layout.stacks[id];
-  layout.instances = layout.instances.filter(inst => !removed[inst.id]);
-  return true;
+  const before = layout.instances.length;
+  layout.instances = layout.instances.filter(inst => inst.defId !== defId);
+  return layout.instances.length !== before;
 }
 
 function deleteDefinition(defId) {
@@ -1651,14 +1957,7 @@ function deleteDefinition(defId) {
       ' across your layouts. Those instances will be removed too.')) return;
 
   flushSave();
-  const activeLayout = {
-    instances: state.devices.map(d => ({ id: d.id, defId: d.defId })),
-    stacks: state.stacks
-  };
-  if (removeDefinitionFromLayout(activeLayout, defId)) {
-    state.devices = state.devices.filter(d => d.defId !== defId);
-    state.stacks = activeLayout.stacks;
-  }
+  state.devices = state.devices.filter(d => d.defId !== defId);
   for (const name of Object.keys(state.layouts)) {
     if (name === state.currentLayout) continue;
     removeDefinitionFromLayout(state.layouts[name], defId);
@@ -1672,10 +1971,10 @@ function deleteDefinition(defId) {
 /* ============================== sample data ============================== */
 function loadSample() {
   flushSave();
+  editorNotice = null;
 
   state.drawer = { w: 600, d: 300, h: 69, gap: 10, constrainInside: true };
   state.devices = [];
-  state.stacks = {};
   state.nextId = 1;
 
   const defs = [
@@ -1689,17 +1988,20 @@ function loadSample() {
   const made = defs.map((d, i) => {
     const def = newDefinition({ name: d.name, w: d.w, d: d.d, h: d.h, cables: d.cables });
     const inst = materializeInstance({
-      id: allocInstanceId(), defId: def.id, x: 0, y: 0, rot: 0, ci: i % PALETTE.length
+      id: allocInstanceId(), defId: def.id, x: 1000 * i, y: 0, rot: 0,
+      ci: i % PALETTE.length, rank: i
     }, state.catalog);
     state.devices.push(inst);
     return inst;
   });
 
-  /* demo stack: SSD rides on the network switch (30 + 10 + 15 = 55 mm ≤ 69 mm) */
+  /* demo stack: SSD geometry sits inside the network switch (30 + 10 + 15 = 55 mm ≤ 69 mm) */
   const sw = made.find(d => d.name === 'Network switch');
   const ssd = made.find(d => d.name === 'External SSD');
-  state.stacks[ssd.id] = sw.id;
-  centerOnParent(ssd);
+  sw.x = 0; sw.y = 0;
+  const swf = footprint(sw);
+  ssd.x = Math.round(swf.x + (swf.w - ssd.w) / 2);
+  ssd.y = Math.round(swf.y + (swf.h - ssd.d) / 2);
 
   state.selId = made[0].id;
 
@@ -1801,13 +2103,21 @@ function bindEditor() {
     if (!dev) return;
 
     if (t.dataset.k === 'below') {
-      const newParent = t.value || null;
-      if (newParent) state.stacks[dev.id] = newParent;
-      else delete state.stacks[dev.id];
-      if (newParent) centerOnParent(dev);
-      renderList(); drawCanvas(); renderBanner(); updateStats(); updatePosInfo();
+      editorNotice = null;
+      if (t.value) {
+        const host = getDev(t.value);
+        if (!host || !fitSubtreeOnHost(dev, host)) {
+          editorNotice = { devId: dev.id, text: host
+            ? 'No free interior spot on "' + host.name + '" for "' + dev.name + '" — keeping its current position.'
+            : 'That host is no longer available — keeping the current position.' };
+        }
+      } else if (!sendSubtreeToFloor(dev)) {
+        editorNotice = { devId: dev.id, text: 'No free floor spot for "' + dev.name + '" — keeping it where it is.' };
+      }
+      refreshAll();
       return;
     }
+    editorNotice = null;
 
     const def = state.catalog[dev.defId];
     if (!def) return;
@@ -1841,8 +2151,9 @@ function bindEditor() {
     if (defChanged) {
       syncDefToActive(def.id);
       renderCatalog();
+      renderList();
+      syncEditorSupport(dev);
     }
-    syncList();
     drawCanvas();
     renderBanner();
     updateStats();
@@ -1854,9 +2165,12 @@ function bindEditor() {
     const dev = getDev(state.selId);
     if (!dev) return;
     const act = b.dataset.act;
+    editorNotice = null;
     if (act === 'rot') { rotateSubtree(dev); refreshAll(); }
     else if (act === 'dup') { duplicateDevice(dev); }
     else if (act === 'del') { deleteDevice(dev); }
+    else if (act === 'back') { sendRank(dev, -1); refreshAll(); }
+    else if (act === 'front') { sendRank(dev, 1); refreshAll(); }
   });
 }
 
@@ -1888,12 +2202,14 @@ function bindCanvas() {
 
     if (!hits.length) { select(null); return; }
     const dev = hits[0];
+    const prevSel = state.selId;
     if (state.selId !== dev.id) select(dev.id);
 
     /* dragging moves the whole stack above the grabbed device */
     const members = [dev, ...descendants(dev.id)];
     drag = {
       id: dev.id,
+      prevSel: hits.some(h => h.id === prevSel) ? prevSel : null,
       ox: p.x - dev.x, oy: p.y - dev.y,
       members: members.map(m => ({ d: m, dx: m.x - dev.x, dy: m.y - dev.y })),
       moved: false,
@@ -1934,12 +2250,18 @@ function bindCanvas() {
     svg.style.cursor = '';
     try { svg.releasePointerCapture(e.pointerId); } catch (err) {}
 
-    /* a plain click on a stack cycles to the next device at that spot */
-    if (!wasDrag.moved && wasDrag.hits.length > 1) {
-      const idx = wasDrag.hits.indexOf(state.selId);
-      if (idx >= 0) select(wasDrag.hits[(idx + 1) % wasDrag.hits.length]);
+    /* a plain click cycles: first click selects the topmost instance at that point,
+       further clicks cycle through the stack top-to-bottom and wrap around. */
+    if (!wasDrag.moved) {
+      if (wasDrag.hits.length > 1) {
+        const idx = wasDrag.prevSel ? wasDrag.hits.indexOf(wasDrag.prevSel) : -1;
+        select(idx >= 0 ? wasDrag.hits[(idx + 1) % wasDrag.hits.length] : wasDrag.hits[0]);
+      } else {
+        select(wasDrag.hits[0]);
+      }
+      return;
     }
-    updatePosInfo();
+    refreshAll();
   }
   svg.addEventListener('pointerup', endDrag);
   svg.addEventListener('pointercancel', endDrag);
@@ -1975,7 +2297,7 @@ function bindKeys() {
     }
     if (!handled) return;
     e.preventDefault();
-    drawCanvas(); renderBanner(); updateStats(); updatePosInfo();
+    refreshAll();
   });
 }
 
@@ -2009,7 +2331,8 @@ function init() {
   $('stackBtn').addEventListener('click', autoStack);
   $('sampleBtn').addEventListener('click', loadSample);
   $('clearBtn').addEventListener('click', function () {
-    state.devices = []; state.stacks = {}; state.selId = null; refreshAll();
+    editorNotice = null;
+    state.devices = []; state.selId = null; refreshAll();
   });
   $('renumBtn').addEventListener('click', function () {
     state.devices.forEach((d, i) => d.ci = i % PALETTE.length);

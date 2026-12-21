@@ -11,7 +11,6 @@ the whole layout library.
 | `drawer` | Drawer | The active drawer (see §2) |
 | `catalog` | `{ [defId: string]: DeviceDef }` | Library-wide shared physical device definitions |
 | `devices` | DeviceView[] | Active layout's instances, each composed with its definition's physical fields, in draw order |
-| `stacks` | `{ [childInstanceId: string]: hostInstanceId }` | Active layout's stacking links |
 | `selId` | string \| null | Instance id of the currently selected device |
 | `nextId` | number | Next numeric suffix for **instance** ids in the active layout; monotonically increasing |
 | `nextDefId` | number | Next numeric suffix for shared **definition** ids; library-wide, monotonically increasing |
@@ -76,11 +75,13 @@ Stored per layout (`LayoutEntry.instances[]`):
 | `rot` | `0` \| `90` | 0 | In-plane rotation, clockwise, about the footprint centre |
 | `x`, `y` | number | 0 | Top-left of the **rotated footprint**, integer mm |
 | `ci` | number | index | Colour palette index, taken `mod 10`; visual and per-instance |
+| `rank` | number | instance order | Tie-break order for identical/equal footprints: lower rank is lower in the stack (host); higher rank sits on top. Persisted per instance; defaults to a free non-negative integer assigned in instance order when missing/legacy. |
 
 In memory the active layout keeps `state.devices` as **composed views**: each has the instance's
-`id`, `defId`, `x`, `y`, `rot`, `ci` plus the definition's `name`, `w`, `d`, `h`, `cables`. Only
-the minimal instance fields are persisted in layout entries; the composition is rebuilt on layout
-adoption via `materializeInstance()`.
+`id`, `defId`, `x`, `y`, `rot`, `ci`, `rank` plus the definition's `name`, `w`, `d`, `h`, `cables`.
+Only the minimal instance fields are persisted in layout entries; the composition is rebuilt on
+layout adoption via `materializeInstance()`. There is no active `state.stacks` map: the support
+forest is always derived from the active devices' footprints and ranks.
 
 ## 5. Layout entry
 
@@ -89,21 +90,21 @@ What gets stored per named layout:
 | Field | Type | Meaning |
 |---|---|---|
 | `drawer` | Drawer | Full drawer including `gap` and `constrainInside` |
-| `instances` | Instance[] | Instances placed in this layout; `defId` references the shared catalog |
-| `stacks` | `{ [childId]: hostId }` | Stacking links between instance ids; absence means drawer floor |
+| `instances` | Instance[] | Instances placed in this layout; `defId` references the shared catalog and `rank` stores tie-break order |
 | `nextId` | number | Preserved so instance ids keep climbing after reload |
 | `snap` | number | Snap grid is a per-layout preference |
 | `updated` | number | Epoch ms, set on every snapshot |
 
-Stacking is a property of the layout, not of the definition or the instance record: the same
-physical device can be on the floor in one layout and on top of another device in a second layout.
+Support relationships are **not stored**; they are derived from instance footprints at runtime.
+Stacking is still a property of the layout's geometry, not of the definition: copying/moving the same
+physical device to a different position can put it on the floor or on another device.
 
 ## 6. Library file
 
 ```json
 {
   "app": "drawer-planner",
-  "v": 4,
+  "v": 5,
   "exported": "2026-01-01T10:00:00.000Z",
   "currentLayout": "600x300",
   "nextDefId": 2,
@@ -118,9 +119,8 @@ physical device can be on the floor in one layout and on top of another device i
     "600x300": {
       "drawer": { "w": 600, "d": 300, "h": 69, "gap": 10, "constrainInside": true },
       "instances": [
-        { "id": "i1", "defId": "d1", "x": 0, "y": 0, "rot": 0, "ci": 0 }
+        { "id": "i1", "defId": "d1", "x": 0, "y": 0, "rot": 0, "ci": 0, "rank": 0 }
       ],
-      "stacks": {},
       "nextId": 2,
       "snap": 5,
       "updated": 1767261600000
@@ -136,10 +136,11 @@ physical device can be on the floor in one layout and on top of another device i
 
 These hold after normalisation has run on any input:
 
-1. **`stacks` forms a forest, never a cycle.** Keys and values are instance ids present in the same
-   layout; following a child's host reaches the floor in finitely many steps.
-2. **No dangling stack links.** A `stacks` entry is dropped unless both the child and host instance
-   exist in the layout, and self-links are dropped.
+1. **No persisted stacking map.** Layout entries contain instances only; any legacy `stacks`
+   property is dropped/ignored. The support forest is rebuilt from geometry and `rank`.
+2. **Derived support is a finite forest, never a cycle.** Every instance has at most one direct
+   host; containment plus the deterministic bottom-first total order guarantees acyclicity, so
+   following hosts reaches the floor in finitely many steps.
 3. **Every instance references an existing definition.** Instances whose `defId` is unknown or
    missing are dropped during normalisation.
 4. **Instance ids are unique within a layout**; definition ids are unique library-wide.
@@ -149,13 +150,15 @@ These hold after normalisation has run on any input:
 8. **`side` ∈ the five valid keywords**, else coerced to `none`.
 9. **`x, y` are integers** (rounded).
 10. **`ci` ∈ 0…9** (modulo with a positive-correction).
-11. **`nextId` ≥ (highest numeric instance id suffix + 1)** per layout; **`nextDefId` ≥ (highest
+11. **`rank` is a finite number** for every instance (missing/legacy values get free non-negative
+    integers in instance order; explicit finite values are preserved).
+12. **`nextId` ≥ (highest numeric instance id suffix + 1)** per layout; **`nextDefId` ≥ (highest
     numeric definition id suffix + 1)** for the library.
-12. **`selId`** either names an existing active instance or is `null`.
-13. **`name` is a non-empty string** (falls back to `"Device"`).
+13. **`selId`** either names an existing active instance or is `null`.
+14. **`name` is a non-empty string** (falls back to `"Device"`).
 
-No user-facing action can violate invariants 1–3: the "sits on top of" dropdown hides the selected
-instance and all its descendants, and deleting a definition removes its instances explicitly.
+No user-facing action can leave a dangling support link or cycle: support is never stored, and
+containment/tie-break resolution always yields a valid forest.
 
 ## 8. Normalisation and migration
 
@@ -166,18 +169,24 @@ adopting a layout.
    and coerces each field (`>= 50` for `w`/`d`, `>= 10` for `h`, `>= 0` for `gap`).
 2. **Definitions** — `normDef()` defaults/coerces a catalog entry: non-empty name, positive `w/d/h`,
    exactly two normalised cable slots, string id.
-3. **Layouts** — `normLayout(layout, catalog)` normalises drawer, instances, `stacks`, `nextId`,
-   `snap` and `updated`. Unknown `defId` references are dropped; duplicate/missing instance ids are
-   regenerated from `nextId`; `sanitizeStacks()` drops dangling/self links and breaks cycles.
+3. **Layouts** — `normLayout(layout, catalog)` normalises drawer, instances (`x/y/rot/ci/rank`),
+   `nextId`, `snap` and `updated`, dropping any legacy `stacks` property. Unknown `defId`
+   references are dropped; duplicate/missing instance ids are regenerated from `nextId`.
+   Missing/legacy `rank` values are filled with free non-negative integers in instance order.
 4. **Legacy v1–v3 migration** — `normalizeLibrary()` detects old entries that have a `devices[]`
    array and migrates them via `migrateLegacyLayout()`:
    - each old device's physical fields are hoisted into a catalog definition;
    - copies with the same old id **and identical physical fields** across layouts share one
      definition; diverged copies receive distinct definition ids;
-   - placements become instances with fresh `i1`, `i2`, … ids (mapping old ids to new ones);
-   - old `below` pointers become `stacks` entries keyed by the new instance ids;
+   - placements become instances with fresh `i1`, `i2`, … ids and sequential `rank` values;
+   - old `below` pointers are **not** copied forward as stacking links; after migration, valid
+     geometric containment stacks survive automatically and stale/overhanging links disappear;
    - `ci`, `rot`, `x`, `y`, drawer, `snap` and `updated` are preserved.
-5. **Library-level fields** — `normalizeLibrary()` returns `{ devices, nextDefId, layouts }` with
+5. **v4 migration** — v4 layout entries already have shared catalog definitions and instances;
+   their `stacks` maps are ignored, `rank` is filled in instance order, and stacking is re-derived
+   from geometry. A stale/overhanging v4 stack link therefore becomes a floor-level device (or
+   normal floor overlap error), while valid containment stacks remain stacked.
+6. **Library-level fields** — `normalizeLibrary()` returns `{ devices, nextDefId, layouts }` with
    `nextDefId` at least the highest definition suffix + 1.
 
 Coercion is tolerant by design: unknown keys are dropped, missing keys are defaulted, wrong types
@@ -189,20 +198,24 @@ merely-odd data — it throws only when the file has neither `layouts` nor a top
 
 | Function | Definition |
 |---|---|
-| `materializeInstance(inst)` | Active view combining an instance with its definition's `name`, `w`, `d`, `h`, `cables` |
+| `materializeInstance(inst)` | Active view combining an instance with its definition's `name`, `w`, `d`, `h`, `cables` plus its persisted `rank` |
 | `footprint(dev)` | `rot === 90` → `{x, y, w: dev.d, h: dev.w}`; else `{x, y, w: dev.w, h: dev.d}` |
 | `cableZones(dev)` | Zero to four strip rectangles, one per active cable slot, positioned per §3.1 |
-| `parentOf(dev)` | The active instance named by `state.stacks[dev.id]`, or `null` |
-| `childrenOf(id)` | Instances whose `state.stacks[inst.id] === id` |
-| `descendants(id)` | Transitively above `id`; iterative, cycle-safe, order unspecified |
+| `containedIn(inner, outer)` | `inner` rectangle lies within `outer` per edge with `EPS` tolerance (edge-touching allowed) |
+| `supportSig()` / `getSupport()` | Cache key over every active instance's id, footprint and rank; rebuilds the forest when geometry/rank/order changes |
+| `buildSupport(sig)` | Sorts instances bottom-first (footprint area ↓, width ↓, height ↓, `rank` ↑, id/order), then for each instance picks the smallest enclosing earlier footprint as its direct host; ties use width/height then the closest-below earlier footprint. Stores parent/children id maps |
+| `parentOf(dev)` | The active instance that directly hosts `dev` (smallest containing footprint), or `null` |
+| `childrenOf(id)` | Instances whose direct derived host is `id`, in layout order; multiple non-overlapping children are supported |
+| `descendants(id)` | Transitively above `id` via derived children; iterative, cycle-safe |
 | `zOf(dev)` | `0` if no parent, else `zOf(parent) + parent.h + gap`. Guarded at 200 steps |
 | `levelOf(dev)` | Number of hops to the floor — 0 for a root |
 | `stackHeight(dev)` | `dev.h + max over children of (gap + stackHeight(child))`; `dev.h` if childless |
-| `stackRoots()` | Instances with no host in `state.stacks` (or whose host is missing) |
-| `translateSubtree(dev, dx, dy)` | Adds `(dx, dy)` to the instance and every descendant |
-| `rotateSubtree(dev)` | Rigid 90° rotation of the whole stack about the root's footprint centre |
-| `centerOnParent(dev)` | Moves the device's subtree so the device is centred on its host's footprint |
+| `stackRoots()` | Instances with no derived host (`parentOf(d) === null`) |
+| `translateSubtree(dev, dx, dy)` | Adds `(dx, dy)` to the instance and every derived descendant |
+| `rotateSubtree(dev)` | Rigid 90° rotation of the whole derived stack about the root's footprint centre |
+| `centerOnHost(dev, host)` / `centerOnParent(dev)` | Moves the device's subtree so the device is centred on a chosen host / its current derived host |
 | `defUsage(defId)` | Number of instances referencing that definition across all layouts (active state included) |
 
-**Elevation is always derived.** Editing a definition's `h`, or the drawer's `gap`, instantly moves
-everything above it. There is no way to type an absolute `z`, and no cache to invalidate.
+**Elevation is always derived.** Editing a definition's `h`/`w`/`d`, moving/rotating an instance,
+or changing the drawer's `gap` instantly changes both the support forest (for size/position changes)
+and elevations. There is no way to type an absolute `z` and no persisted stack map to invalidate.
